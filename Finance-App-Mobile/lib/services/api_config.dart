@@ -13,6 +13,10 @@ class ApiConfig {
   static const String googleServerClientId =
       '247859906027-4bcrj4ec74evugic0ccb6brl775s56ft.apps.googleusercontent.com';
 
+  /// Android Client ID terdaftar di Google Cloud Console (Package Name + SHA-1 Keystore)
+  static const String googleAndroidClientId =
+      '247859906027-8lr73kuv5ptb66v1r8ol9n5aba78esim.apps.googleusercontent.com';
+
   // ─── Endpoints ───────────────────────────────────────────────
   // Autentikasi & Akun
   static const String loginEndpoint = '$baseUrl/login';
