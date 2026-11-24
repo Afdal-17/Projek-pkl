@@ -10,6 +10,7 @@ import '../utils/currency.dart';
 import 'api_config.dart';
 import 'api_service.dart';
 import 'notification_service.dart';
+import 'profile_service.dart';
 
 /// Service untuk autentikasi. Terintegrasi dengan Backend Laravel API Sanctum & Google Auth.
 class AuthService {
@@ -19,6 +20,7 @@ class AuthService {
   static const _userNameKey = 'user_name';
   static const _phoneKey = 'user_phone';
   static const _roleKey = 'user_role';
+  static const _avatarKey = 'user_avatar_url';
 
   /// Pesan error terakhir dari server saat percobaan login gagal
   static String? lastLoginError;
@@ -142,6 +144,11 @@ class AuthService {
       lastGoogleAccount = null;
       lastLoginError = null;
 
+      // Always sign out first so the Google Account Picker is forced to appear
+      try {
+        await _googleSignIn.signOut();
+      } catch (_) {}
+
       final GoogleSignInAccount? account = await _googleSignIn.signIn();
       if (account == null) {
         return null; // Pengguna membatalkan dialog
@@ -175,7 +182,7 @@ class AuthService {
       // 1. Validasi ID Token sebelum dikirim ke Backend
       if (idToken == null || idToken.trim().isEmpty) {
         lastLoginError =
-            'Gagal memperoleh Google ID Token dari perangkat. Pastikan Google Play Services aktif dan coba lagi.';
+            'Failed to obtain Google ID Token from device. Please ensure Google Play Services is active and try again.';
         return null;
       }
 
@@ -197,52 +204,48 @@ class AuthService {
           requiresAuth: false,
         );
 
-        if (res.success && res.data is Map) {
-          final dataMap = res.data as Map;
+        final dataMap = res.data is Map ? (res.data as Map) : null;
+        final userObj = dataMap?['user'];
+        final rawUserId = dataMap?['user_id'] ??
+            dataMap?['id_user'] ??
+            (userObj is Map ? (userObj['id_user'] ?? userObj['id']) : null);
 
-          // 1. Periksa apakah autentikasi membutuhkan verifikasi OTP
-          // Mendukung boolean true, string "true", dan integer 1
-          final reqOtpRaw = dataMap['requires_otp'];
-          final bool requiresOtp =
-              reqOtpRaw == true ||
-              reqOtpRaw == 1 ||
-              reqOtpRaw?.toString().trim().toLowerCase() == 'true' ||
-              reqOtpRaw?.toString().trim() == '1';
+        // Deteksi apakah akun butuh verifikasi OTP:
+        // - Respon 201 (registrasi baru berhasil dibuat dan OTP dikirim)
+        // - Respon 409 dengan pesan verifikasi email belum selesai
+        // - Flag eksplisit requires_otp: true
+        final bool isUnverified = (res.statusCode == 409) &&
+            (res.message?.toLowerCase().contains('verifikasi') == true ||
+                res.message?.toLowerCase().contains('verification') == true ||
+                res.message?.toLowerCase().contains('otp') == true);
 
-          if (requiresOtp) {
-            lastGoogleRequiresOtp = true;
+        final bool isRegister201 = res.statusCode == 201 && rawUserId != null;
 
-            // 2. Ekstraksi user ID mendukung user_id, id_user, user.id_user, dan user.id
-            final userObj = dataMap['user'];
-            final rawUserId =
-                dataMap['user_id'] ??
-                dataMap['id_user'] ??
-                (userObj is Map ? (userObj['id_user'] ?? userObj['id']) : null);
+        final reqOtpRaw = dataMap?['requires_otp'];
+        final bool requiresOtp = reqOtpRaw == true ||
+            reqOtpRaw == 1 ||
+            reqOtpRaw?.toString().trim().toLowerCase() == 'true' ||
+            reqOtpRaw?.toString().trim() == '1' ||
+            isRegister201 ||
+            (isUnverified && rawUserId != null);
 
-            if (rawUserId != null) {
-              lastGoogleUserId = (rawUserId is num)
-                  ? rawUserId.toInt()
-                  : int.tryParse(rawUserId.toString().trim());
-            }
+        if (requiresOtp && rawUserId != null) {
+          lastGoogleRequiresOtp = true;
+          lastGoogleUserId = (rawUserId is num)
+              ? rawUserId.toInt()
+              : int.tryParse(rawUserId.toString().trim());
 
-            // 3. Email dari backend dengan fallback ke email akun Google
-            final backendEmail =
-                dataMap['email']?.toString() ??
-                (userObj is Map ? userObj['email']?.toString() : null);
-            lastGoogleEmail = (backendEmail != null && backendEmail.isNotEmpty)
-                ? backendEmail
-                : email;
+          final backendEmail = dataMap?['email']?.toString() ??
+              (userObj is Map ? userObj['email']?.toString() : null);
+          lastGoogleEmail = (backendEmail != null && backendEmail.isNotEmpty)
+              ? backendEmail
+              : email;
 
-            if (lastGoogleUserId != null) {
-              lastLoginError = null;
-            } else {
-              lastLoginError = 'Verification required, but user ID was missing from server response.';
-            }
+          lastLoginError = null;
+          return null;
+        }
 
-            // 4. Pastikan token TIDAK disimpan ke secure storage jika OTP masih wajib
-            return null;
-          }
-
+        if (res.success && dataMap != null) {
           final sanctumToken = dataMap['token']?.toString();
           final user = dataMap['user'];
 
@@ -273,32 +276,39 @@ class AuthService {
               }
             }
 
+            final avatar = (user is Map)
+                ? (user['avatar_url'] ?? user['avatar_path'] ?? user['avatar'])?.toString()
+                : account.photoUrl;
+            if (avatar != null && avatar.isNotEmpty) {
+              final resolved = ProfileService.resolveAvatarUrl(avatar);
+              if (resolved != null && resolved.isNotEmpty) {
+                await saveAvatarUrl(resolved);
+              }
+            }
+
             lastGoogleAccount = null;
             return sanctumToken;
           }
-        } else {
-          final raw = res.message ?? '';
-          if (raw.toLowerCase().contains('tidak ditemukan') ||
-              raw.toLowerCase().contains('registrasi terlebih dahulu') ||
-              raw.toLowerCase().contains('belum terdaftar') ||
-              raw.toLowerCase().contains('not found')) {
-            lastLoginError =
-                'No account found for this Google email. Please sign up first.';
-          } else {
-            lastLoginError =
-                res.message ?? 'Google authentication failed on server.';
-          }
-          return null;
         }
+
+        // Penanganan error jika tidak ada token dan bukan flow OTP
+        final raw = res.message ?? '';
+        if (raw.toLowerCase().contains('tidak ditemukan') ||
+            raw.toLowerCase().contains('registrasi terlebih dahulu') ||
+            raw.toLowerCase().contains('belum terdaftar') ||
+            raw.toLowerCase().contains('not found')) {
+          lastLoginError =
+              'No account found for this Google email. Please sign up first.';
+        } else {
+          lastLoginError =
+              res.message ?? 'Google authentication failed on server.';
+        }
+        return null;
       } catch (e) {
         // Backend endpoint tidak dapat dihubungi
         lastLoginError = 'Connection failed: ${e.toString()}';
         return null;
       }
-
-      // Backend merespons tapi tidak mengembalikan Sanctum token yang valid
-      lastLoginError = 'Invalid response from authentication server.';
-      return null;
     } catch (e) {
       return null;
     }
@@ -381,6 +391,16 @@ class AuthService {
             final curr = user['mata_uang'].toString().toUpperCase();
             if (supportedCurrencies.contains(curr)) {
               preferredCurrency.value = curr;
+            }
+          }
+
+          final avatar = (user is Map)
+              ? (user['avatar_url'] ?? user['avatar_path'] ?? user['avatar'])?.toString()
+              : null;
+          if (avatar != null && avatar.isNotEmpty) {
+            final resolved = ProfileService.resolveAvatarUrl(avatar);
+            if (resolved != null && resolved.isNotEmpty) {
+              await saveAvatarUrl(resolved);
             }
           }
 
@@ -823,6 +843,16 @@ class AuthService {
             }
           }
 
+          final avatar = (user is Map)
+              ? (user['avatar_url'] ?? user['avatar_path'] ?? user['avatar'])?.toString()
+              : null;
+          if (avatar != null && avatar.isNotEmpty) {
+            final resolved = ProfileService.resolveAvatarUrl(avatar);
+            if (resolved != null && resolved.isNotEmpty) {
+              await saveAvatarUrl(resolved);
+            }
+          }
+
           return true;
         }
       }
@@ -917,6 +947,7 @@ class AuthService {
     await _storage.delete(key: _userNameKey);
     await _storage.delete(key: _phoneKey);
     await _storage.delete(key: _roleKey);
+    await _storage.delete(key: _avatarKey);
 
     // Bersihkan data profil & foto dari RAM agar tidak bocor ke akun berikutnya
     DummyData.reset();
@@ -963,6 +994,20 @@ class AuthService {
   /// Ambil nomor telepon user yang login.
   static Future<String?> getUserPhone() async {
     return await _storage.read(key: _phoneKey);
+  }
+
+  /// Ambil URL foto profil user yang login.
+  static Future<String?> getAvatarUrl() async {
+    return await _storage.read(key: _avatarKey);
+  }
+
+  /// Simpan URL foto profil user yang login ke storage lokal.
+  static Future<void> saveAvatarUrl(String url) async {
+    if (url.isEmpty) {
+      await _storage.delete(key: _avatarKey);
+    } else {
+      await _storage.write(key: _avatarKey, value: url);
+    }
   }
 
   /// Sinkronisasikan mata uang user ke database backend Laravel (/api/account/currency)

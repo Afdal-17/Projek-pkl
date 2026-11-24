@@ -88,6 +88,10 @@ class ApiService {
     if (text.contains('Koneksi gagal:')) {
       return text.replaceAll('Koneksi gagal:', 'Connection failed:');
     }
+    if (text.contains('Akun belum menyelesaikan verifikasi email') ||
+        text.contains('belum menyelesaikan verifikasi')) {
+      return 'Account has not completed email verification. Please verify your OTP.';
+    }
     if (text.contains('Akun Anda ditangguhkan:')) {
       return text.replaceAll('Akun Anda ditangguhkan:', 'Your account has been suspended:');
     }
@@ -97,16 +101,103 @@ class ApiService {
     if (text.contains('Akun Anda telah diblokir')) {
       return 'Your account has been suspended by an administrator.';
     }
-    if (text.contains('Akun Anda belum diverifikasi')) {
-      return 'Your account has not been verified by an admin.';
+    if (text.contains('Akun Anda belum diverifikasi oleh admin')) {
+      return 'Your account has not been verified by an admin. Please contact administrator.';
     }
-    if (text.contains('Akun Anda tidak aktif')) {
-      return 'Your account is currently inactive.';
+    if (text.contains('Akun Anda belum diverifikasi')) {
+      return 'Your account has not been verified. Please enter the OTP code sent to your email.';
+    }
+    if (text.contains('Akun Anda sedang tidak aktif') || text.contains('Akun Anda tidak aktif')) {
+      return 'Your account is currently inactive. Please contact administrator.';
+    }
+    if (text.contains('Registrasi berhasil') && text.contains('Kode verifikasi')) {
+      return 'Registration successful. A verification code has been sent to your email.';
+    }
+    if (text.contains('Registrasi berhasil') && text.contains('Kode OTP')) {
+      return 'Registration successful. An OTP code has been sent to your email.';
+    }
+    if (text.contains('Registrasi berhasil')) {
+      return 'Registration successful.';
+    }
+    if (text.contains('Akun dibuat, tetapi kode verifikasi gagal dikirim')) {
+      return 'Account created, but verification code failed to send. Please request a new code.';
+    }
+    if (text.contains('Akun ini sudah terhubung ke akun Google lain') ||
+        text.contains('sudah terhubung ke akun Google lain')) {
+      return 'This account is already linked to another Google account.';
+    }
+    if (text.contains('Akun Google sudah terhubung ke akun lain')) {
+      return 'This Google account is already linked to another account.';
+    }
+    if (text.contains('Akun dengan alamat email ini sudah terdaftar')) {
+      return 'An account with this email address is already registered. Please sign in.';
     }
     if (text.contains('tidak ditemukan') ||
         text.contains('registrasi terlebih dahulu') ||
         text.contains('belum terdaftar')) {
       return 'Account not found. Please sign up first.';
+    }
+    if (text.contains('Google ID token tidak valid') ||
+        text.contains('token tidak valid atau sudah kedaluwarsa')) {
+      return 'Google ID token is invalid or has expired.';
+    }
+    if (text.contains('Layanan autentikasi Google sedang tidak tersedia')) {
+      return 'Google authentication service is currently unavailable.';
+    }
+    if (text.contains('Autentikasi Google gagal diproses')) {
+      return 'Google authentication failed to process.';
+    }
+    if (text.contains('Login Google berhasil')) {
+      return 'Google sign-in successful.';
+    }
+    if (text.contains('Verifikasi OTP berhasil')) {
+      return 'OTP verification successful. Your account is active.';
+    }
+    if (text.contains('Akun sudah terverifikasi sebelumnya')) {
+      return 'Account is already verified.';
+    }
+    if (text.contains('Kode OTP telah kedaluwarsa') || text.contains('Kode OTP kedaluwarsa')) {
+      return 'OTP code has expired. Please request a new code.';
+    }
+    if (text.contains('Kode OTP tidak valid') || text.contains('Kode verifikasi tidak valid')) {
+      return 'Invalid OTP verification code.';
+    }
+    if (text.contains('Terlalu banyak percobaan')) {
+      return 'Too many attempts. Please try again later.';
+    }
+    if (text.contains('Gagal mengirim kode OTP email')) {
+      return 'Failed to send email OTP code. Please try again later.';
+    }
+    if (text.contains('Gagal mengirim kode OTP WhatsApp')) {
+      return 'Failed to send WhatsApp OTP code. Please try again later.';
+    }
+    if (text.contains('Pengiriman OTP WhatsApp sedang tidak tersedia')) {
+      return 'WhatsApp OTP service is currently unavailable. Please try again later.';
+    }
+    if (text.contains('Kode verifikasi baru telah dikirim')) {
+      return 'A new verification code has been sent.';
+    }
+    if (text.contains('Tunggu beberapa saat sebelum meminta kode baru')) {
+      return 'Please wait a moment before requesting a new code.';
+    }
+    if (text.contains('Batas maksimal permintaan kode tercapai')) {
+      return 'Maximum request limit reached. Try again in 15 minutes.';
+    }
+    if (text.contains('Domain email tidak valid')) {
+      return 'Email domain is invalid or not found on the internet.';
+    }
+    if (text.contains('Kami telah mengirimkan link reset password') ||
+        text.contains('link reset password')) {
+      return 'We have sent a password reset link to your email.';
+    }
+    if (text.contains('Reset password gagal diproses')) {
+      return 'Password reset failed to process.';
+    }
+    if (text.contains('Kode pemulihan salah atau telah kedaluwarsa')) {
+      return 'Recovery code is invalid or has expired.';
+    }
+    if (text.contains('Password berhasil direset')) {
+      return 'Password reset successfully. Please sign in with your new password.';
     }
     if (text.contains('Target class') || text.contains('does not exist')) {
       return 'Server configuration error: Controller not found. Please report to backend administrator.';
@@ -140,6 +231,12 @@ class ApiService {
     }
     if (text.contains('Akun user telah diblokir')) {
       return 'User account has been blocked.';
+    }
+    if (text.contains('Akun user telah diverifikasi dan dapat login')) {
+      return 'User account has been verified and can now log in.';
+    }
+    if (text.contains('User sudah diverifikasi sebelumnya')) {
+      return 'User has already been verified.';
     }
     if (text.contains('Tidak ada perubahan status')) {
       return 'No status change.';

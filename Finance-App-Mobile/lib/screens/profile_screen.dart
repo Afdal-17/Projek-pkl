@@ -72,11 +72,13 @@ class _ProfileScreenState extends State<ProfileScreen> {
     final storedName = await AuthService.getUserName();
     final storedEmail = await AuthService.getUserEmail();
     final storedPhone = await AuthService.getUserPhone();
+    final storedAvatar = await AuthService.getAvatarUrl();
     if (mounted) {
       setState(() {
         if (storedName != null && storedName.isNotEmpty) _nameCtrl.text = storedName;
         if (storedEmail != null && storedEmail.isNotEmpty) _emailCtrl.text = storedEmail;
         if (storedPhone != null && storedPhone.isNotEmpty) _phoneCtrl.text = storedPhone;
+        if (storedAvatar != null && storedAvatar.isNotEmpty) _avatarUrl = storedAvatar;
       });
     }
     await _loadProfile();
@@ -114,6 +116,10 @@ class _ProfileScreenState extends State<ProfileScreen> {
             preferredCurrency.value = currency.toString();
           }
         });
+
+        if (resolvedAvatar != null && resolvedAvatar.isNotEmpty) {
+          AuthService.saveAvatarUrl(resolvedAvatar);
+        }
       }
     } catch (_) {}
   }
@@ -140,6 +146,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
       _avatarUrl = null;
       DummyData.userAvatarFile = null;
     });
+    await AuthService.saveAvatarUrl('');
     final res = await ProfileService.deleteAvatar();
     if (mounted) {
       if (res.success) {
@@ -248,11 +255,16 @@ class _ProfileScreenState extends State<ProfileScreen> {
             final resMap = res.data as Map;
             final newUrl = resMap['avatar_url'] ?? resMap['avatar_path'];
             if (newUrl != null) {
+              final resolved = ProfileService.resolveAvatarUrl(newUrl);
               setState(() {
-                _avatarUrl = ProfileService.resolveAvatarUrl(newUrl);
+                _avatarUrl = resolved;
               });
+              if (resolved != null && resolved.isNotEmpty) {
+                await AuthService.saveAvatarUrl(resolved);
+              }
             }
           }
+          if (!mounted) return;
           showAppPopup(context, 'Profile photo updated successfully', type: PopupType.success);
         } else {
           showAppPopup(context, res.message ?? 'Failed to upload photo to server', type: PopupType.error);

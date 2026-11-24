@@ -21,8 +21,18 @@ class ProfileService {
 
     if (str.startsWith('http://') || str.startsWith('https://')) {
       final uri = Uri.tryParse(str);
-      if (uri != null && (uri.host == 'localhost' || uri.host == '127.0.0.1')) {
-        return '$origin${uri.path}';
+      if (uri != null) {
+        // Biarkan URL gambar Google eksternal apa adanya
+        if (uri.host.contains('googleusercontent.com')) {
+          return str;
+        }
+        // Jika URL menuju storage backend lokal/LAN/ngrok, selalu arahkan melalui origin aktif
+        if (uri.path.contains('/storage/')) {
+          return '$origin${uri.path}';
+        }
+        if (uri.host == 'localhost' || uri.host == '127.0.0.1') {
+          return '$origin${uri.path}';
+        }
       }
       return str;
     }
