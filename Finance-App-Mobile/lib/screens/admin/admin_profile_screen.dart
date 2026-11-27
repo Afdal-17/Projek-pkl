@@ -42,8 +42,20 @@ class _AdminProfileScreenState extends State<AdminProfileScreen> {
   bool _obscureConfirm = true;
 
   Uint8List? _avatarFile;
+  Uint8List? _cachedAvatarBytes;
+  Uint8List? _pendingAvatarBytes;
+  String? _pendingAvatarFilename;
+  bool _pendingRemoveAvatar = false;
   String? _avatarUrl;
   final _picker = ImagePicker();
+
+  bool get _hasActivePhoto {
+    if (_pendingRemoveAvatar) return false;
+    if (_pendingAvatarBytes != null) return true;
+    return _avatarFile != null ||
+        _cachedAvatarBytes != null ||
+        (_avatarUrl != null && _avatarUrl!.isNotEmpty);
+  }
 
   bool _isSaving = false;
   bool _isSaved = false;
@@ -67,11 +79,17 @@ class _AdminProfileScreenState extends State<AdminProfileScreen> {
     final storedName = await AuthService.getUserName();
     final storedEmail = await AuthService.getUserEmail();
     final storedPhone = await AuthService.getUserPhone();
+    final storedAvatar = await AuthService.getAvatarUrl();
+    final cachedAvatarBytes = await AuthService.getLocalAvatarBytes();
     if (mounted) {
       setState(() {
         if (storedName != null && storedName.isNotEmpty) _nameCtrl.text = storedName;
         if (storedEmail != null && storedEmail.isNotEmpty) _emailCtrl.text = storedEmail;
         if (storedPhone != null && storedPhone.isNotEmpty) _phoneCtrl.text = storedPhone;
+        if (storedAvatar != null && storedAvatar.isNotEmpty) _avatarUrl = storedAvatar;
+        if (cachedAvatarBytes != null && cachedAvatarBytes.isNotEmpty) {
+          _cachedAvatarBytes = cachedAvatarBytes;
+        }
       });
     }
     await _loadProfileFromApi();
@@ -89,15 +107,34 @@ class _AdminProfileScreenState extends State<AdminProfileScreen> {
         final loc = (rootUser['lokasi'] ?? rootUser['location'] ?? rootUser['alamat'] ?? '').toString();
         final rawAvatar = map['avatar_url'] ?? rootUser['avatar_url'] ?? rootUser['avatar_path'];
         final resolvedAvatar = ProfileService.resolveAvatarUrl(rawAvatar);
+        final serverHasAvatarField = map.containsKey('avatar_url') ||
+            rootUser.containsKey('avatar_url') ||
+            rootUser.containsKey('avatar_path');
+        final serverClearedAvatar = serverHasAvatarField &&
+            (resolvedAvatar == null || resolvedAvatar.isEmpty);
 
         if (mounted) {
           setState(() {
-            _avatarUrl = resolvedAvatar;
+            if (!_pendingRemoveAvatar && _pendingAvatarBytes == null) {
+              if (resolvedAvatar != null && resolvedAvatar.isNotEmpty) {
+                _avatarUrl = resolvedAvatar;
+              } else if (serverClearedAvatar) {
+                _avatarUrl = null;
+                _cachedAvatarBytes = null;
+              }
+            }
             if (name.isNotEmpty) _nameCtrl.text = name;
             if (email.isNotEmpty) _emailCtrl.text = email;
             _phoneCtrl.text = phone;
             _locationCtrl.text = loc;
           });
+        }
+
+        if (resolvedAvatar != null && resolvedAvatar.isNotEmpty) {
+          AuthService.saveAvatarUrl(resolvedAvatar);
+        } else if (serverClearedAvatar) {
+          AuthService.saveAvatarUrl('');
+          AuthService.clearLocalAvatarBytes();
         }
       }
     } catch (_) {}
@@ -171,7 +208,7 @@ class _AdminProfileScreenState extends State<AdminProfileScreen> {
               contentPadding: EdgeInsets.zero,
               onTap: () => Navigator.of(ctx).pop(ImageSource.gallery),
             ),
-            if (_avatarFile != null || (_avatarUrl != null && _avatarUrl!.isNotEmpty)) ...[
+            if (_hasActivePhoto) ...[
               ListTile(
                 leading: Container(
                   width: 40,
@@ -205,47 +242,47 @@ class _AdminProfileScreenState extends State<AdminProfileScreen> {
     );
     if (picked != null && mounted) {
       final bytes = await picked.readAsBytes();
+      if (!mounted) return;
       setState(() {
-        _avatarFile = bytes;
-        AdminDummyData.adminAvatarFile = _avatarFile;
+        _pendingAvatarBytes = bytes;
+        _pendingAvatarFilename = picked.name;
+        _pendingRemoveAvatar = false;
       });
-      final res = await ProfileService.uploadAvatar(bytes, filename: picked.name);
-      if (mounted) {
-        if (res.success) {
-          if (res.data is Map) {
-            final resMap = res.data as Map;
-            final newUrl = resMap['avatar_url'] ?? resMap['avatar_path'];
-            if (newUrl != null) {
-              setState(() {
-                _avatarUrl = ProfileService.resolveAvatarUrl(newUrl);
-              });
-            }
-          }
-          showAppPopup(context, 'Profile photo updated successfully', type: PopupType.success);
-        } else {
-          showAppPopup(context, res.message ?? 'Failed to upload photo to server', type: PopupType.error);
-        }
-      }
     }
   }
 
-  Future<void> _removePhoto() async {
+  void _removePhoto() {
+    final hadCommittedPhoto = _avatarFile != null ||
+        _cachedAvatarBytes != null ||
+        (_avatarUrl != null && _avatarUrl!.isNotEmpty);
     setState(() {
-      _avatarFile = null;
-      _avatarUrl = null;
-      AdminDummyData.adminAvatarFile = null;
+      _pendingAvatarBytes = null;
+      _pendingAvatarFilename = null;
+      _pendingRemoveAvatar = hadCommittedPhoto;
     });
-    final res = await ProfileService.deleteAvatar();
-    if (mounted) {
-      if (res.success) {
-        showAppPopup(context, 'Profile photo removed', type: PopupType.success);
-      } else {
-        showAppPopup(context, 'Failed to remove photo on server', type: PopupType.error);
-      }
-    }
   }
 
   Widget _buildAvatarImage() {
+    if (_pendingRemoveAvatar) {
+      return const Center(
+        child: Text(
+          'A',
+          style: TextStyle(
+            fontSize: 34,
+            fontWeight: FontWeight.w800,
+            color: AppColors.brand,
+          ),
+        ),
+      );
+    }
+    if (_pendingAvatarBytes != null) {
+      return Image.memory(
+        _pendingAvatarBytes!,
+        width: 88,
+        height: 88,
+        fit: BoxFit.cover,
+      );
+    }
     if (_avatarFile != null) {
       return Image.memory(
         _avatarFile!,
@@ -261,16 +298,34 @@ class _AdminProfileScreenState extends State<AdminProfileScreen> {
         width: 88,
         height: 88,
         fit: BoxFit.cover,
-        errorBuilder: (context, error, stackTrace) => const Center(
-          child: Text(
-            'A',
-            style: TextStyle(
-              fontSize: 34,
-              fontWeight: FontWeight.w800,
-              color: AppColors.brand,
+        errorBuilder: (context, error, stackTrace) {
+          if (_cachedAvatarBytes != null) {
+            return Image.memory(
+              _cachedAvatarBytes!,
+              width: 88,
+              height: 88,
+              fit: BoxFit.cover,
+            );
+          }
+          return const Center(
+            child: Text(
+              'A',
+              style: TextStyle(
+                fontSize: 34,
+                fontWeight: FontWeight.w800,
+                color: AppColors.brand,
+              ),
             ),
-          ),
-        ),
+          );
+        },
+      );
+    }
+    if (_cachedAvatarBytes != null) {
+      return Image.memory(
+        _cachedAvatarBytes!,
+        width: 88,
+        height: 88,
+        fit: BoxFit.cover,
       );
     }
     return const Center(
@@ -287,6 +342,44 @@ class _AdminProfileScreenState extends State<AdminProfileScreen> {
 
   Future<void> _saveProfile() async {
     setState(() => _isSaving = true);
+
+    final uploadedBytes = _pendingAvatarBytes;
+    final avatarSync = await ProfileService.syncAvatarOnSave(
+      pendingBytes: uploadedBytes,
+      pendingFilename: _pendingAvatarFilename,
+      pendingRemove: _pendingRemoveAvatar,
+    );
+    if (!mounted) return;
+    if (!avatarSync.success) {
+      setState(() => _isSaving = false);
+      showAppPopup(
+        context,
+        avatarSync.errorMessage ?? 'Failed to update profile photo.',
+        type: PopupType.error,
+      );
+      return;
+    }
+
+    if (uploadedBytes != null) {
+      setState(() {
+        _avatarFile = uploadedBytes;
+        _cachedAvatarBytes = uploadedBytes;
+        if (avatarSync.resolvedUrl != null &&
+            avatarSync.resolvedUrl!.isNotEmpty) {
+          _avatarUrl = avatarSync.resolvedUrl;
+        }
+        _pendingAvatarBytes = null;
+        _pendingAvatarFilename = null;
+        _pendingRemoveAvatar = false;
+      });
+    } else if (avatarSync.cleared) {
+      setState(() {
+        _avatarFile = null;
+        _cachedAvatarBytes = null;
+        _avatarUrl = null;
+        _pendingRemoveAvatar = false;
+      });
+    }
 
     bool apiSuccess = false;
     String? apiMsg;
@@ -684,7 +777,7 @@ class _AdminProfileScreenState extends State<AdminProfileScreen> {
                 // Tombol aksi Tambah/Ganti Foto dan Hapus Foto
                 Builder(
                   builder: (context) {
-                    final bool hasPhoto = _avatarFile != null || (_avatarUrl != null && _avatarUrl!.isNotEmpty);
+                    final bool hasPhoto = _hasActivePhoto;
                     return Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [

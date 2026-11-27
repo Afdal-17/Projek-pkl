@@ -128,4 +128,78 @@ class ProfileService {
   static Future<ApiResponse> deleteAvatar() async {
     return await ApiService.delete(ApiConfig.accountAvatarEndpoint);
   }
+
+  /// Sinkronisasikan perubahan foto profil (upload baru atau hapus) saat tombol
+  /// Save Changes ditekan, sekaligus memperbarui cache avatar lokal milik akun.
+  static Future<({
+    bool success,
+    String? resolvedUrl,
+    bool cleared,
+    String? errorMessage,
+  })> syncAvatarOnSave({
+    Uint8List? pendingBytes,
+    String? pendingFilename,
+    required bool pendingRemove,
+  }) async {
+    if (pendingBytes != null) {
+      final res = await uploadAvatar(
+        pendingBytes,
+        filename: (pendingFilename != null && pendingFilename.isNotEmpty)
+            ? pendingFilename
+            : 'avatar.jpg',
+      );
+      if (!res.success) {
+        return (
+          success: false,
+          resolvedUrl: null,
+          cleared: false,
+          errorMessage: res.message ?? 'Failed to upload photo to server',
+        );
+      }
+
+      await AuthService.saveLocalAvatarBytes(pendingBytes);
+      String? resolvedUrl;
+      if (res.data is Map) {
+        final resMap = res.data as Map;
+        final rawUrl = resMap['avatar_url'] ?? resMap['avatar_path'];
+        resolvedUrl = resolveAvatarUrl(rawUrl);
+        if (resolvedUrl != null && resolvedUrl.isNotEmpty) {
+          await AuthService.saveAvatarUrl(resolvedUrl);
+        }
+      }
+      return (
+        success: true,
+        resolvedUrl: resolvedUrl,
+        cleared: false,
+        errorMessage: null,
+      );
+    }
+
+    if (pendingRemove) {
+      final res = await deleteAvatar();
+      if (!res.success) {
+        return (
+          success: false,
+          resolvedUrl: null,
+          cleared: false,
+          errorMessage: res.message ?? 'Failed to remove photo on server',
+        );
+      }
+      await AuthService.saveAvatarUrl('');
+      await AuthService.clearLocalAvatarBytes();
+      return (
+        success: true,
+        resolvedUrl: null,
+        cleared: true,
+        errorMessage: null,
+      );
+    }
+
+    return (
+      success: true,
+      resolvedUrl: null,
+      cleared: false,
+      errorMessage: null,
+    );
+  }
 }

@@ -1010,6 +1010,45 @@ class AuthService {
     }
   }
 
+  static Future<String?> _getAvatarCacheKey() async {
+    final identifier = (await getUserEmail()) ?? (await getUserPhone());
+    if (identifier == null || identifier.trim().isEmpty) return null;
+    final clean = identifier
+        .trim()
+        .toLowerCase()
+        .replaceAll(RegExp(r'[^a-z0-9_@.-]'), '_');
+    return 'user_avatar_bytes_$clean';
+  }
+
+  /// Simpan bytes foto profil terikat pada akun aktif sebagai fallback lokal
+  /// apabila URL `/storage/` backend tidak dapat diakses (mis. 403/404).
+  static Future<void> saveLocalAvatarBytes(Uint8List bytes) async {
+    if (bytes.isEmpty || bytes.lengthInBytes > 1500 * 1024) return;
+    final key = await _getAvatarCacheKey();
+    if (key == null) return;
+    await _storage.write(key: key, value: base64Encode(bytes));
+  }
+
+  /// Ambil bytes foto profil fallback milik akun yang sedang login.
+  static Future<Uint8List?> getLocalAvatarBytes() async {
+    final key = await _getAvatarCacheKey();
+    if (key == null) return null;
+    final encoded = await _storage.read(key: key);
+    if (encoded == null || encoded.isEmpty) return null;
+    try {
+      return base64Decode(encoded);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Hapus cache bytes foto profil milik akun yang sedang login (dipanggil saat Remove photo).
+  static Future<void> clearLocalAvatarBytes() async {
+    final key = await _getAvatarCacheKey();
+    if (key == null) return;
+    await _storage.delete(key: key);
+  }
+
   /// Sinkronisasikan mata uang user ke database backend Laravel (/api/account/currency)
   static Future<bool> syncCurrencyToBackend([String currency = 'IDR']) async {
     try {

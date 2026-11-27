@@ -45,8 +45,20 @@ class _ProfileScreenState extends State<ProfileScreen> {
   bool _isCurrencyDropdownOpen = false;
 
   Uint8List? _profileImage;
+  Uint8List? _cachedAvatarBytes;
+  Uint8List? _pendingAvatarBytes;
+  String? _pendingAvatarFilename;
+  bool _pendingRemoveAvatar = false;
   String? _avatarUrl;
   final _picker = ImagePicker();
+
+  bool get _hasActivePhoto {
+    if (_pendingRemoveAvatar) return false;
+    if (_pendingAvatarBytes != null) return true;
+    return _profileImage != null ||
+        _cachedAvatarBytes != null ||
+        (_avatarUrl != null && _avatarUrl!.isNotEmpty);
+  }
 
   bool _isSaving = false;
   bool _isSaved = false;
@@ -73,12 +85,16 @@ class _ProfileScreenState extends State<ProfileScreen> {
     final storedEmail = await AuthService.getUserEmail();
     final storedPhone = await AuthService.getUserPhone();
     final storedAvatar = await AuthService.getAvatarUrl();
+    final cachedAvatarBytes = await AuthService.getLocalAvatarBytes();
     if (mounted) {
       setState(() {
         if (storedName != null && storedName.isNotEmpty) _nameCtrl.text = storedName;
         if (storedEmail != null && storedEmail.isNotEmpty) _emailCtrl.text = storedEmail;
         if (storedPhone != null && storedPhone.isNotEmpty) _phoneCtrl.text = storedPhone;
         if (storedAvatar != null && storedAvatar.isNotEmpty) _avatarUrl = storedAvatar;
+        if (cachedAvatarBytes != null && cachedAvatarBytes.isNotEmpty) {
+          _cachedAvatarBytes = cachedAvatarBytes;
+        }
       });
     }
     await _loadProfile();
@@ -100,9 +116,21 @@ class _ProfileScreenState extends State<ProfileScreen> {
         final currency = data['mata_uang'] ?? data['currency'] ?? '';
         final rawAvatar = rootData['avatar_url'] ?? data['avatar_url'] ?? data['avatar_path'];
         final resolvedAvatar = ProfileService.resolveAvatarUrl(rawAvatar);
+        final serverHasAvatarField = rootData.containsKey('avatar_url') ||
+            data.containsKey('avatar_url') ||
+            data.containsKey('avatar_path');
+        final serverClearedAvatar = serverHasAvatarField &&
+            (resolvedAvatar == null || resolvedAvatar.isEmpty);
 
         setState(() {
-          _avatarUrl = resolvedAvatar;
+          if (!_pendingRemoveAvatar && _pendingAvatarBytes == null) {
+            if (resolvedAvatar != null && resolvedAvatar.isNotEmpty) {
+              _avatarUrl = resolvedAvatar;
+            } else if (serverClearedAvatar) {
+              _avatarUrl = null;
+              _cachedAvatarBytes = null;
+            }
+          }
           if (name.toString().isNotEmpty) {
             _nameCtrl.text = name.toString();
           }
@@ -119,6 +147,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
 
         if (resolvedAvatar != null && resolvedAvatar.isNotEmpty) {
           AuthService.saveAvatarUrl(resolvedAvatar);
+        } else if (serverClearedAvatar) {
+          AuthService.saveAvatarUrl('');
+          AuthService.clearLocalAvatarBytes();
         }
       }
     } catch (_) {}
@@ -140,25 +171,19 @@ class _ProfileScreenState extends State<ProfileScreen> {
     await _loadProfile();
   }
 
-  Future<void> _removePhoto() async {
+  void _removePhoto() {
+    final hadCommittedPhoto = _profileImage != null ||
+        _cachedAvatarBytes != null ||
+        (_avatarUrl != null && _avatarUrl!.isNotEmpty);
     setState(() {
-      _profileImage = null;
-      _avatarUrl = null;
-      DummyData.userAvatarFile = null;
+      _pendingAvatarBytes = null;
+      _pendingAvatarFilename = null;
+      _pendingRemoveAvatar = hadCommittedPhoto;
     });
-    await AuthService.saveAvatarUrl('');
-    final res = await ProfileService.deleteAvatar();
-    if (mounted) {
-      if (res.success) {
-        showAppPopup(context, 'Profile photo removed', type: PopupType.success);
-      } else {
-        showAppPopup(context, 'Failed to remove photo on server', type: PopupType.error);
-      }
-    }
   }
 
   Future<void> _pickPhoto() async {
-    final bool hasExistingPhoto = _profileImage != null || (_avatarUrl != null && _avatarUrl!.isNotEmpty);
+    final bool hasExistingPhoto = _hasActivePhoto;
     final source = await showModalBottomSheet<ImageSource>(
       context: context,
       backgroundColor: Colors.white,
@@ -244,36 +269,33 @@ class _ProfileScreenState extends State<ProfileScreen> {
     );
     if (picked != null && mounted) {
       final bytes = await picked.readAsBytes();
+      if (!mounted) return;
       setState(() {
-        _profileImage = bytes;
-        DummyData.userAvatarFile = _profileImage;
+        _pendingAvatarBytes = bytes;
+        _pendingAvatarFilename = picked.name;
+        _pendingRemoveAvatar = false;
       });
-      final res = await ProfileService.uploadAvatar(bytes, filename: picked.name);
-      if (mounted) {
-        if (res.success) {
-          if (res.data is Map) {
-            final resMap = res.data as Map;
-            final newUrl = resMap['avatar_url'] ?? resMap['avatar_path'];
-            if (newUrl != null) {
-              final resolved = ProfileService.resolveAvatarUrl(newUrl);
-              setState(() {
-                _avatarUrl = resolved;
-              });
-              if (resolved != null && resolved.isNotEmpty) {
-                await AuthService.saveAvatarUrl(resolved);
-              }
-            }
-          }
-          if (!mounted) return;
-          showAppPopup(context, 'Profile photo updated successfully', type: PopupType.success);
-        } else {
-          showAppPopup(context, res.message ?? 'Failed to upload photo to server', type: PopupType.error);
-        }
-      }
     }
   }
 
   Widget _buildAvatarImage() {
+    if (_pendingRemoveAvatar) {
+      return const Center(
+        child: Icon(
+          Icons.person_rounded,
+          size: 52,
+          color: Color(0xFF8C7E72),
+        ),
+      );
+    }
+    if (_pendingAvatarBytes != null) {
+      return Image.memory(
+        _pendingAvatarBytes!,
+        width: 86,
+        height: 86,
+        fit: BoxFit.cover,
+      );
+    }
     if (_profileImage != null) {
       return Image.memory(
         _profileImage!,
@@ -289,13 +311,31 @@ class _ProfileScreenState extends State<ProfileScreen> {
         width: 86,
         height: 86,
         fit: BoxFit.cover,
-        errorBuilder: (context, error, stackTrace) => const Center(
-          child: Icon(
-            Icons.person_rounded,
-            size: 52,
-            color: Color(0xFF8C7E72),
-          ),
-        ),
+        errorBuilder: (context, error, stackTrace) {
+          if (_cachedAvatarBytes != null) {
+            return Image.memory(
+              _cachedAvatarBytes!,
+              width: 86,
+              height: 86,
+              fit: BoxFit.cover,
+            );
+          }
+          return const Center(
+            child: Icon(
+              Icons.person_rounded,
+              size: 52,
+              color: Color(0xFF8C7E72),
+            ),
+          );
+        },
+      );
+    }
+    if (_cachedAvatarBytes != null) {
+      return Image.memory(
+        _cachedAvatarBytes!,
+        width: 86,
+        height: 86,
+        fit: BoxFit.cover,
       );
     }
     return const Center(
@@ -311,6 +351,44 @@ class _ProfileScreenState extends State<ProfileScreen> {
     setState(() {
       _isSaving = true;
     });
+
+    final uploadedBytes = _pendingAvatarBytes;
+    final avatarSync = await ProfileService.syncAvatarOnSave(
+      pendingBytes: uploadedBytes,
+      pendingFilename: _pendingAvatarFilename,
+      pendingRemove: _pendingRemoveAvatar,
+    );
+    if (!mounted) return;
+    if (!avatarSync.success) {
+      setState(() => _isSaving = false);
+      showAppPopup(
+        context,
+        avatarSync.errorMessage ?? 'Failed to update profile photo.',
+        type: PopupType.error,
+      );
+      return;
+    }
+
+    if (uploadedBytes != null) {
+      setState(() {
+        _profileImage = uploadedBytes;
+        _cachedAvatarBytes = uploadedBytes;
+        if (avatarSync.resolvedUrl != null &&
+            avatarSync.resolvedUrl!.isNotEmpty) {
+          _avatarUrl = avatarSync.resolvedUrl;
+        }
+        _pendingAvatarBytes = null;
+        _pendingAvatarFilename = null;
+        _pendingRemoveAvatar = false;
+      });
+    } else if (avatarSync.cleared) {
+      setState(() {
+        _profileImage = null;
+        _cachedAvatarBytes = null;
+        _avatarUrl = null;
+        _pendingRemoveAvatar = false;
+      });
+    }
 
     bool apiSuccess = false;
     try {
@@ -767,7 +845,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 const SizedBox(height: 8),
                 Builder(
                   builder: (context) {
-                    final bool hasPhoto = _profileImage != null || (_avatarUrl != null && _avatarUrl!.isNotEmpty);
+                    final bool hasPhoto = _hasActivePhoto;
                     return Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [

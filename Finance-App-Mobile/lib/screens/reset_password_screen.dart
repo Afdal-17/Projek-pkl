@@ -54,9 +54,63 @@ class _ResetPasswordScreenState extends State<ResetPasswordScreen> {
     super.dispose();
   }
 
+  /// Mengekstrak token reset password dari URL penuh, URL tanpa skema,
+  /// redirect wrapper (?q=...), atau token yang masih ditempeli `?email=...`.
+  /// Jika input sudah berupa token biasa, dikembalikan apa adanya.
+  String _extractToken(String input) {
+    var trimmed = input.trim();
+    if (trimmed.isEmpty) return '';
+
+    final outerUri = Uri.tryParse(trimmed);
+    if (outerUri != null) {
+      final wrapped =
+          outerUri.queryParameters['q'] ?? outerUri.queryParameters['url'];
+      if (wrapped != null && wrapped.contains('reset')) {
+        trimmed = wrapped.trim();
+      }
+    }
+
+    if (trimmed.contains('/') ||
+        trimmed.contains('?') ||
+        trimmed.contains('#')) {
+      final String normalized;
+      if (trimmed.startsWith('http://') || trimmed.startsWith('https://')) {
+        normalized = trimmed;
+      } else if (trimmed.startsWith('/')) {
+        normalized = 'https://placeholder.local$trimmed';
+      } else if (trimmed.contains('/')) {
+        normalized = 'https://$trimmed';
+      } else {
+        normalized = 'https://placeholder.local/$trimmed';
+      }
+
+      final uri = Uri.tryParse(normalized);
+      if (uri != null) {
+        final segments = uri.pathSegments;
+        for (int i = segments.length - 1; i >= 0; i--) {
+          final seg = segments[i].trim();
+          if (seg.isNotEmpty &&
+              seg != 'reset-password' &&
+              seg != 'reset' &&
+              seg != 'password') {
+            return seg;
+          }
+        }
+      }
+
+      final withoutQuery = trimmed.split('?').first.split('#').first;
+      final parts =
+          withoutQuery.split('/').where((s) => s.trim().isNotEmpty).toList();
+      if (parts.isNotEmpty) {
+        return parts.last.trim();
+      }
+    }
+
+    return trimmed;
+  }
+
   Future<void> _handleResetPassword() async {
     final email = _emailController.text.trim();
-    final token = _tokenController.text.trim();
     final newPassword = _passwordController.text;
     final confirmPassword = _confirmPasswordController.text;
 
@@ -66,6 +120,9 @@ class _ResetPasswordScreenState extends State<ResetPasswordScreen> {
       setState(() => _errorMessage = 'Please enter a valid email address.');
       return;
     }
+
+    // Ekstrak token dari URL jika user paste link lengkap dari email
+    final token = _extractToken(_tokenController.text);
 
     if (token.isEmpty) {
       setState(() => _errorMessage = 'Please enter the reset token from your email.');
@@ -257,13 +314,31 @@ class _ResetPasswordScreenState extends State<ResetPasswordScreen> {
           'Reset Token / Code',
           style: _inter(14, FontWeight.w500, AppColors.ink),
         ),
+        const SizedBox(height: 4),
+        Text(
+          'Paste the token or the full reset link from your email.',
+          style: _inter(12, FontWeight.w400, AppColors.muted),
+        ),
         const SizedBox(height: 8),
         TextField(
           controller: _tokenController,
           enabled: !_isLoading,
           style: _inter(15, FontWeight.w400, AppColors.ink),
+          onChanged: (value) {
+            if (value.contains('/') ||
+                value.contains('?') ||
+                value.contains('#')) {
+              final extracted = _extractToken(value);
+              if (extracted.isNotEmpty && extracted != value) {
+                _tokenController.value = TextEditingValue(
+                  text: extracted,
+                  selection: TextSelection.collapsed(offset: extracted.length),
+                );
+              }
+            }
+          },
           decoration: _fieldDecoration(
-            hint: 'Paste the reset token from your email',
+            hint: 'Token or full reset link from email',
           ),
         ),
         const SizedBox(height: 16),
