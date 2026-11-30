@@ -64,9 +64,11 @@ Sebelum menjalankan proyek, pastikan komputer Anda telah terinstal:
    > snapshot kurs, gunakan kode migrasi terbaru lalu ulangi `php artisan migrate`;
    > jangan hapus tabel snapshot `currency_base_migration_rates` secara manual.
 
-7. **Konfigurasi kredensial eksternal (opsional)**:
-   Isi `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, dan `FONNTE_TOKEN` di `.env`
-   melalui Google Cloud Console dan dashboard Fonnte. Jangan masukkan secret/token
+7. **Konfigurasi kredensial eksternal**:
+   Konfigurasikan `MAIL_*` agar OTP reset password email dapat terkirim.
+   `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, dan `FONNTE_TOKEN` diperlukan
+   jika mengaktifkan Google Sign-In atau OTP WhatsApp; isi nilainya dari Google
+   Cloud Console dan dashboard Fonnte. Jangan masukkan secret/token
    ke Git, screenshot, atau chat. Jika secret/token pernah dibagikan, cabut/ganti di
    dashboard provider, perbarui `.env`, lalu jalankan `php artisan config:clear`.
    Untuk OAuth, bila membuat client baru, daftarkan redirect URI yang digunakan

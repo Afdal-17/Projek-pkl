@@ -9,6 +9,7 @@ use App\Http\Controllers\Auth\NewPasswordController;
 use App\Http\Controllers\Auth\OtpVerificationController;
 use App\Http\Controllers\Auth\PasswordController;
 use App\Http\Controllers\Auth\PasswordResetLinkController;
+use App\Http\Controllers\Auth\PhonePasswordResetController;
 use App\Http\Controllers\Auth\RegisteredUserController;
 use App\Http\Controllers\Auth\VerifyEmailController;
 use Illuminate\Support\Facades\Route;
@@ -48,6 +49,21 @@ Route::middleware('guest')->group(function () {
     Route::post('forgot-password', [PasswordResetLinkController::class, 'store'])
         ->middleware('throttle:6,1')
         ->name('password.email');
+
+    Route::post('forgot-password/phone', [PhonePasswordResetController::class, 'requestWebCode'])
+        ->middleware('throttle:5,1')
+        ->name('password.phone.email');
+
+    Route::get('reset-password/otp', [NewPasswordController::class, 'showOtp'])
+        ->name('password.reset.otp');
+
+    Route::post('reset-password/otp', [NewPasswordController::class, 'resetWithOtp'])
+        ->middleware('throttle:6,1')
+        ->name('password.otp.store');
+
+    Route::post('reset-password/otp/phone', [PhonePasswordResetController::class, 'resetWebPassword'])
+        ->middleware('throttle:6,1')
+        ->name('password.otp.phone.store');
 
     Route::get('reset-password/{token}', [NewPasswordController::class, 'create'])
         ->name('password.reset');

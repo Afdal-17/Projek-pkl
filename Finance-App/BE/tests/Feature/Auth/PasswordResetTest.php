@@ -2,42 +2,41 @@
 
 namespace Tests\Feature\Auth;
 
+use App\Mail\PasswordResetOtpMail;
 use App\Models\User;
-use Illuminate\Auth\Notifications\ResetPassword;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Hash;
-use Illuminate\Support\Facades\Notification;
+use Illuminate\Support\Facades\Mail;
 use Tests\TestCase;
 
 class PasswordResetTest extends TestCase
 {
     use RefreshDatabase;
 
-    public function test_reset_password_link_screen_can_be_rendered(): void
+    public function test_forgot_password_screen_can_be_rendered(): void
     {
         $response = $this->get('/forgot-password');
 
         $response->assertStatus(200);
     }
 
-    public function test_reset_password_link_can_be_requested(): void
+    public function test_web_password_reset_request_sends_email_otp(): void
     {
-        Notification::fake();
+        Mail::fake();
 
         $user = User::factory()->create();
 
         $response = $this->post('/forgot-password', ['email' => $user->email]);
-        $response->assertSessionHasNoErrors();
+        $response->assertRedirect(route('password.reset.otp'));
         $response->assertSessionHas('status');
 
-        Notification::assertCount(1);
-        Notification::assertSentTo($user, ResetPassword::class);
+        Mail::assertSent(PasswordResetOtpMail::class, fn (PasswordResetOtpMail $mail): bool => $mail->hasTo($user->email));
     }
 
-    public function test_api_password_reset_returns_same_success_for_known_and_unknown_email(): void
+    public function test_api_password_reset_request_sends_email_otp_but_hides_unknown_accounts(): void
     {
-        Notification::fake();
+        Mail::fake();
 
         $user = User::factory()->create();
 
@@ -55,12 +54,12 @@ class PasswordResetTest extends TestCase
             ->assertOk()
             ->assertExactJson($knownEmailResponse->json());
 
-        Notification::assertSentTo($user, ResetPassword::class);
+        Mail::assertSent(PasswordResetOtpMail::class, fn (PasswordResetOtpMail $mail): bool => $mail->hasTo($user->email));
     }
 
-    public function test_google_account_does_not_receive_a_password_reset_link(): void
+    public function test_google_account_is_directed_to_google_sign_in_instead_of_password_reset(): void
     {
-        Notification::fake();
+        Mail::fake();
 
         $googleUser = User::factory()->create([
             'google_id' => 'google-reset-blocked',
@@ -74,9 +73,11 @@ class PasswordResetTest extends TestCase
             'email' => $localUser->email,
         ]);
 
-        $googleResponse->assertOk()->assertExactJson($localResponse->json());
-        Notification::assertSentTo($localUser, ResetPassword::class);
-        Notification::assertNotSentTo($googleUser, ResetPassword::class);
+        $googleResponse->assertStatus(409)
+            ->assertJsonPath('login_method', 'google');
+        $localResponse->assertOk();
+        Mail::assertSent(PasswordResetOtpMail::class, fn (PasswordResetOtpMail $mail): bool => $mail->hasTo($localUser->email));
+        Mail::assertNotSent(PasswordResetOtpMail::class, fn (PasswordResetOtpMail $mail): bool => $mail->hasTo($googleUser->email));
     }
 
     public function test_google_account_cannot_reset_password_with_an_existing_token(): void
@@ -100,7 +101,7 @@ class PasswordResetTest extends TestCase
             'email' => $user->email,
             'password' => 'new-password-123',
             'password_confirmation' => 'new-password-123',
-        ])->assertUnprocessable();
+        ])->assertStatus(409);
 
         $this->assertSame($originalPassword, $user->fresh()->password);
     }
@@ -183,62 +184,144 @@ class PasswordResetTest extends TestCase
             ->assertSessionHasErrors('email');
     }
 
-    public function test_web_password_reset_does_not_send_a_link_to_google_accounts(): void
+    public function test_web_password_reset_directs_google_accounts_to_google_sign_in(): void
     {
-        Notification::fake();
+        Mail::fake();
 
         $user = User::factory()->create([
             'google_id' => 'google-web-reset-blocked',
         ]);
 
         $this->post('/forgot-password', ['email' => $user->email])
-            ->assertSessionHasNoErrors()
+            ->assertRedirect(route('auth.google'))
             ->assertSessionHas('status');
 
-        Notification::assertNotSentTo($user, ResetPassword::class);
+        Mail::assertNotSent(PasswordResetOtpMail::class);
     }
 
-    public function test_reset_password_screen_can_be_rendered(): void
+    public function test_legacy_reset_password_screen_can_be_rendered_for_existing_links(): void
     {
-        Notification::fake();
+        $user = User::factory()->create();
+        $token = 'existing-reset-token';
+        $emailKey = hash('sha256', strtolower($user->email));
+        Cache::store('array')->put(
+            'password-reset:token:'.$emailKey,
+            Hash::make($token),
+            now()->addMinutes(60),
+        );
+
+        $this->get(route('password.reset', [
+            'token' => $token,
+            'email' => $user->email,
+        ]))->assertOk();
+    }
+
+    public function test_api_password_can_be_reset_with_email_otp(): void
+    {
+        Mail::fake();
 
         $user = User::factory()->create();
 
-        $this->post('/forgot-password', ['email' => $user->email]);
+        $this->postJson('/api/forgot-password', ['email' => $user->email])->assertOk();
+        $code = null;
+        Mail::assertSent(PasswordResetOtpMail::class, function (PasswordResetOtpMail $mail) use ($user, &$code): bool {
+            if (! $mail->hasTo($user->email)) {
+                return false;
+            }
 
-        Notification::assertSentTo($user, ResetPassword::class, function ($notification) use ($user) {
-            $response = $this->get(route('password.reset', [
-                'token' => $notification->token,
-                'email' => $user->email,
-            ]));
-
-            $response->assertStatus(200);
+            $code = $mail->kode;
 
             return true;
         });
+
+        $this->postJson('/api/reset-password', [
+            'email' => $user->email,
+            'code' => $code,
+            'password' => 'new-password-123',
+            'password_confirmation' => 'new-password-123',
+        ])->assertOk();
+
+        $this->assertTrue(Hash::check('new-password-123', $user->fresh()->password));
     }
 
-    public function test_password_can_be_reset_with_valid_token(): void
+    public function test_web_password_can_be_reset_with_email_otp(): void
     {
-        Notification::fake();
+        Mail::fake();
 
         $user = User::factory()->create();
 
-        $this->post('/forgot-password', ['email' => $user->email]);
+        $this->post('/forgot-password', ['email' => $user->email])
+            ->assertRedirect(route('password.reset.otp'));
+        $this->get(route('password.reset.otp'))->assertOk();
 
-        Notification::assertSentTo($user, ResetPassword::class, function ($notification) use ($user) {
-            $response = $this->post('/reset-password', [
-                'token' => $notification->token,
-                'email' => $user->email,
-                'password' => 'password1',
-                'password_confirmation' => 'password1',
-            ]);
+        $code = null;
+        Mail::assertSent(PasswordResetOtpMail::class, function (PasswordResetOtpMail $mail) use ($user, &$code): bool {
+            if (! $mail->hasTo($user->email)) {
+                return false;
+            }
 
-            $response
-                ->assertSessionHasNoErrors()
-                ->assertRedirect(route('login'));
+            $code = $mail->kode;
 
             return true;
         });
+
+        $this->post(route('password.otp.store'), [
+            'email' => $user->email,
+            'code' => $code,
+            'password' => 'new-password-123',
+            'password_confirmation' => 'new-password-123',
+        ])->assertRedirect(route('login'));
+
+        $this->assertTrue(Hash::check('new-password-123', $user->fresh()->password));
+    }
+
+    public function test_email_reset_otp_expires_after_ten_minutes(): void
+    {
+        Mail::fake();
+
+        $user = User::factory()->create();
+        $this->postJson('/api/forgot-password', ['email' => $user->email])->assertOk();
+
+        $code = null;
+        Mail::assertSent(PasswordResetOtpMail::class, function (PasswordResetOtpMail $mail) use ($user, &$code): bool {
+            if (! $mail->hasTo($user->email)) {
+                return false;
+            }
+
+            $code = $mail->kode;
+
+            return true;
+        });
+
+        $this->travel(11)->minutes();
+
+        $this->postJson('/api/reset-password', [
+            'email' => $user->email,
+            'code' => $code,
+            'password' => 'new-password-123',
+            'password_confirmation' => 'new-password-123',
+        ])->assertUnprocessable()
+            ->assertJsonValidationErrors('code');
+
+        $this->assertFalse(Hash::check('new-password-123', $user->fresh()->password));
+    }
+
+    public function test_email_reset_otp_is_locked_after_five_wrong_attempts(): void
+    {
+        Mail::fake();
+
+        $user = User::factory()->create();
+        $this->postJson('/api/forgot-password', ['email' => $user->email])->assertOk();
+
+        for ($attempt = 0; $attempt < 5; $attempt++) {
+            $this->postJson('/api/reset-password', [
+                'email' => $user->email,
+                'code' => '000000',
+                'password' => 'new-password-123',
+                'password_confirmation' => 'new-password-123',
+            ])->assertUnprocessable();
+        }
+
+        $this->assertFalse(Hash::check('new-password-123', $user->fresh()->password));
     }
 }

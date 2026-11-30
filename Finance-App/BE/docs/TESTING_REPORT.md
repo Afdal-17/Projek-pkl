@@ -24,6 +24,8 @@ Pengujian dilakukan menggunakan **Laravel Testing Suite** (mencakup *Feature Tes
 1. **Modul Autentikasi & Keamanan:**
    * Login API Sanctum (sukses & penolakan password salah).
    * Verifikasi Email & OTP, rate limit kirim ulang, serta kegagalan pengiriman email/WhatsApp.
+   * Forgot-password email melalui OTP (web & API), batas kedaluwarsa/percobaan,
+     penolakan akun Google, dan reset OTP WhatsApp (web & API).
    * Pesan OTP WhatsApp berbahasa Inggris.
    * Pembatasan akun yang diblokir (*Banned user check*).
    * Google OAuth & Mobile Google API login.

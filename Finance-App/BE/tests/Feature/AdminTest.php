@@ -20,9 +20,9 @@ class AdminTest extends TestCase
 
         $this->actingAs($admin)->get(route('admin.dashboard'))
             ->assertOk()
-            ->assertViewHas('summary', fn (array $summary) => $summary['total_user'] === 2
+            ->assertViewHas('summary', fn (array $summary) => $summary['total_user'] === 1
                 && $summary['total_transaksi'] === 0
-                && $summary['user_online'] === 1);
+                && $summary['user_online'] === 0);
     }
 
     public function test_admin_can_disable_and_reactivate_a_user(): void

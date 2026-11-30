@@ -94,6 +94,28 @@ class PhonePasswordResetTest extends TestCase
         ])->assertUnprocessable();
     }
 
+    public function test_web_phone_password_reset_uses_whatsapp_otp(): void
+    {
+        $this->aktifkanFonnte();
+        $user = $this->buatUserTelepon();
+
+        $this->post(route('password.phone.email'), [
+            'phone' => '081234567890',
+        ])->assertRedirect(route('password.reset.otp'));
+        $this->get(route('password.reset.otp'))->assertOk();
+
+        $code = $this->kodeYangDikirim();
+
+        $this->post(route('password.otp.phone.store'), [
+            'phone' => '081234567890',
+            'code' => $code,
+            'password' => 'new-password-123',
+            'password_confirmation' => 'new-password-123',
+        ])->assertRedirect(route('login'));
+
+        $this->assertTrue(Hash::check('new-password-123', $user->fresh()->password));
+    }
+
     public function test_request_code_uses_same_response_for_unknown_google_and_unverified_phones(): void
     {
         $this->aktifkanFonnte();

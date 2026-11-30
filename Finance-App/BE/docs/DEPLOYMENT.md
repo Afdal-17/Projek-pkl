@@ -14,7 +14,7 @@ Salin `.env.example` ke `.env` di server, lalu **wajib** ubah:
 | `APP_ENV` | `production` | Mode produksi resmi framework |
 | `APP_DEBUG` | `false` | **KRITIS** — `true` menampilkan kredensial DB + isi config di halaman error ke siapa pun |
 | `APP_KEY` | dihasilkan `php artisan key:generate` di server | Jangan pakai key lokal |
-| `APP_URL` | `https://domain-anda.com` | Dipakai link reset password & redirect callback OAuth Google |
+| `APP_URL` | `https://domain-anda.com` | Dipakai URL aplikasi dan redirect callback OAuth Google |
 | `SESSION_SECURE_COOKIE` | `true` | Cookie login tidak boleh dikirim lewat HTTP polos |
 | `TRUSTED_PROXIES` | IP proxy/nginx (mis. `127.0.0.1`) | Agar app tahu aslinya HTTPS di balik reverse proxy |
 | `LOG_LEVEL` | `warning` | Log `debug` terlalu ramai & boros disk |
@@ -97,7 +97,15 @@ server. Jangan menonaktifkannya untuk production.
       tampilan debug/stack trace (harus halaman 404 polos).
 - [ ] Uji `POST /login` 7x berturut-turut → harus kena rate limit (429) setelah 6 percobaan/menit.
 - [ ] Uji lupa password untuk email yang **tidak terdaftar** dan yang terdaftar →
-      respons & pesan harus identik (tidak bisa membedakan akun ada/tidak).
+      keduanya memberi response generik yang sama jika pengiriman berjalan.
+- [ ] Uji email akun Google → API harus membalas `409` dengan
+      `login_method: "google"`; web harus mengarahkan pengguna ke Google Sign-In.
+- [ ] Uji email lokal → OTP diterima, kedaluwarsa setelah 10 menit, percobaan
+      salah berhenti setelah 5 kali, dan OTP yang benar dapat mengubah password.
+- [ ] Uji akun lokal berbasis nomor → OTP WhatsApp dapat dipakai untuk reset,
+      termasuk pada form web dan API; pastikan Fonnte dikonfigurasi.
+- [ ] Uji email provider gagal → API membalas `503`; kegagalan pengiriman tidak
+      boleh dianggap sebagai OTP terkirim.
 - [ ] Cek header respons: `X-Content-Type-Options: nosniff`, `X-Frame-Options: SAMEORIGIN`,
       `Referrer-Policy`.
 - [ ] Pantau `storage/logs/laravel.log`.
@@ -110,9 +118,11 @@ server. Jangan menonaktifkannya untuk production.
    pemulihan telepon API memakai `throttle:5,1` untuk request/reset kode dan
    `throttle:10,1` untuk verifikasi OTP (per IP). Throttle per nomor juga mencegah
    pengiriman ulang OTP terlalu cepat.
-2. **Anti user-enumeration lupa password** — respons identik untuk email terdaftar /
-   tidak terdaftar (termasuk saat throttle & kegagalan SMTP); gagal kirim email hanya
-   dilaporkan ke log, tidak membocorkan status akun.
+2. **Reset password via OTP** — akun lokal menerima OTP email enam digit, berlaku
+   10 menit dengan maksimal 5 percobaan. Email yang tidak terdaftar menerima
+   response generik. Akun Google sengaja dibedakan: API memberi `409` dengan
+   `login_method: "google"` dan form web mengarahkan ke Google Sign-In. Kegagalan
+   SMTP pada API menghasilkan `503` dan dicatat di log.
 3. **Bug teks** — file `lang/en/passwords.php` dibuat; sebelumnya user melihat kunci
    mentah `passwords.sent` / `passwords.user` di halaman lupa password.
 4. **Tabel `sessions` + `password_reset_tokens`** — `.env.example` memakai

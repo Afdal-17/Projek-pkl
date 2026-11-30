@@ -7,6 +7,7 @@ use App\Models\User;
 use App\Services\FonnteService;
 use Illuminate\Contracts\Cache\Repository;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Hash;
@@ -21,6 +22,20 @@ class PhonePasswordResetController extends Controller
     private const OTP_TTL_MINUTES = 10;
 
     private const MAX_ATTEMPTS = 5;
+
+    public function requestWebCode(Request $request): RedirectResponse
+    {
+        $validated = $request->validate([
+            'phone' => ['required', 'string', 'max:32', 'regex:/^\+?[0-9\s().-]+$/'],
+        ]);
+
+        $response = $this->requestCode($request);
+        $request->session()->forget('password_reset_email');
+        $request->session()->put('password_reset_phone', $validated['phone']);
+
+        return redirect()->route('password.reset.otp')
+            ->with('status', $response->getData()->message);
+    }
 
     public function requestCode(Request $request): JsonResponse
     {
@@ -191,6 +206,46 @@ class PhonePasswordResetController extends Controller
         return response()->json([
             'message' => 'Password berhasil diperbarui.',
         ]);
+    }
+
+    public function resetWebPassword(Request $request): RedirectResponse
+    {
+        $validated = $request->validate([
+            'phone' => ['required', 'string', 'max:32', 'regex:/^\+?[0-9\s().-]+$/'],
+            'code' => ['required', 'string', 'digits:6'],
+            'password' => ['required', 'confirmed', Rules\Password::defaults()],
+        ]);
+
+        $sessionPhone = $request->session()->get('password_reset_phone');
+        if (! is_string($sessionPhone)
+            || $this->normalizePhone($sessionPhone) !== $this->normalizePhone($validated['phone'])) {
+            return redirect()->route('password.request')
+                ->withErrors(['phone' => 'Sesi reset password tidak valid. Silakan minta kode baru.']);
+        }
+
+        $verification = $this->verifyCode($request);
+        if ($verification->getStatusCode() !== 200) {
+            $payload = $verification->getData(true);
+
+            return back()
+                ->withInput($request->only('phone'))
+                ->withErrors(['code' => $payload['message'] ?? 'Kode pemulihan tidak valid.']);
+        }
+
+        $request->merge(['reset_token' => $verification->getData()->reset_token]);
+        $reset = $this->resetPassword($request);
+
+        if ($reset->getStatusCode() !== 200) {
+            $payload = $reset->getData(true);
+
+            return back()
+                ->withInput($request->only('phone'))
+                ->withErrors(['password' => $payload['message'] ?? 'Password gagal diperbarui.']);
+        }
+
+        $request->session()->forget('password_reset_phone');
+
+        return redirect()->route('login')->with('status', 'Password berhasil diperbarui.');
     }
 
     private function findUserByPhone(string $phone): ?User

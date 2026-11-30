@@ -59,13 +59,16 @@ Content-Type: application/json
 
 `Accept: application/json` **wajib**. Tanpa header ini, endpoint auth akan mengembalikan redirect HTML (bukan JSON), dan parsing response di Flutter gagal.
 
-### Untuk endpoint yang dilindungi (semua kecuali `/login` dan `/auth/google`)
+### Untuk endpoint yang dilindungi
 
 ```http
 Authorization: Bearer <token>
 ```
 
 Format **harus persis**: kata `Bearer`, **satu spasi**, lalu token.
+Jangan kirim header ini pada endpoint publik autentikasi dan pemulihan password,
+termasuk `/api/login`, `/api/register`, `/api/auth/google`,
+`/api/forgot-password*`, dan `/api/reset-password*`.
 
 `GOOGLE_CLIENT_SECRET` dan `FONNTE_TOKEN` hanya digunakan oleh backend; jangan
 menanamnya di aplikasi mobile. Jika kredensial pernah dibagikan, cabut/ganti di
@@ -373,12 +376,100 @@ Accept: application/json
 
 > ⚠️ Token **langsung dihapus permanen** dari database setelah logout. Token lama tidak bisa dipakai lagi.
 
+### Pemulihan Password Email (OTP)
+
+Akun lokal menerima kode OTP enam digit melalui email. Kirim:
+
+```http
+POST /api/forgot-password
+Content-Type: application/json
+Accept: application/json
+
+{ "email": "user@example.com" }
+```
+
+Jika email terhubung ke akun lokal, kode dikirim melalui email dan berlaku
+10 menit dengan maksimal 5 percobaan. Respons `200` dibuat generik untuk
+alamat yang tidak terdaftar. Jika email terhubung ke akun Google, respons
+`409` dengan `login_method: "google"` mengarahkan pengguna untuk masuk melalui
+Google; akun Google tidak menerima OTP reset password.
+
+Email yang tidak ditemukan menerima response `200` yang sama, tetapi tidak ada
+kode yang dikirim. Karena itu, response sukses hanya berarti request diterima,
+bukan bukti email akun tersedia atau pengiriman berhasil. Jika email service
+gagal, API membalas `503`. Untuk akun Google, `409` menyertakan
+`login_method: "google"`; arahkan pengguna ke flow Google Sign-In, jangan
+meminta OTP atau password lokal. Semua request berikut bersifat publik dan
+memerlukan `Accept: application/json` serta `Content-Type: application/json`,
+tanpa `Authorization` Bearer.
+
+Setelah kode diterima, kirim:
+
+```http
+POST /api/reset-password
+Content-Type: application/json
+Accept: application/json
+
+{
+  "email": "user@example.com",
+  "code": "481926",
+  "password": "passwordBaru123",
+  "password_confirmation": "passwordBaru123"
+}
+```
+
+Kode salah/kedaluwarsa atau batas percobaan habis menghasilkan `422`.
+Request/reset dibatasi 6 request per menit per IP, dan permintaan kode dibatasi
+satu kali per email per 60 detik.
+
+Contoh Flutter untuk request email OTP dan reset:
+
+```dart
+Future<void> requestEmailPasswordReset(String email) async {
+  final response = await api.post('/forgot-password', {
+    'email': email.trim(),
+  });
+  final data = jsonDecode(response.body) as Map<String, dynamic>;
+
+  if (response.statusCode == 409 && data['login_method'] == 'google') {
+    throw GoogleAccountRequiresSignIn(data['message'] as String);
+  }
+  if (response.statusCode != 200) {
+    throw Exception(data['message'] ?? 'Gagal meminta kode reset.');
+  }
+
+  // Tampilkan layar input OTP. Untuk email yang tidak terdaftar,
+  // response tetap 200 tetapi email tidak menerima kode.
+}
+
+Future<void> resetPasswordWithEmailCode({
+  required String email,
+  required String code,
+  required String password,
+}) async {
+  final response = await api.post('/reset-password', {
+    'email': email.trim(),
+    'code': code,
+    'password': password,
+    'password_confirmation': password,
+  });
+  final data = jsonDecode(response.body) as Map<String, dynamic>;
+
+  if (response.statusCode != 200) {
+    throw Exception(data['message'] ?? 'Kode tidak valid atau kedaluwarsa.');
+  }
+}
+```
+
+`GoogleAccountRequiresSignIn` pada contoh di atas adalah tipe exception UI
+aplikasi; implementasi klien harus menangkapnya lalu memulai Google Sign-In.
+Jangan mencetak OTP, password, `id_token`, atau token pemulihan ke log.
+
 ### 3e. Pemulihan Password dengan Nomor Telepon (OTP WhatsApp)
 
 Alur ini ditujukan untuk akun password lokal yang nomor teleponnya sudah
 terverifikasi dan dapat menerima WhatsApp. Akun yang terhubung ke Google harus
-masuk dengan Google. Pemulihan nomor telepon dilakukan oleh klien melalui API;
-form web belum menyediakan alur ini.
+masuk dengan Google. Pemulihan nomor telepon tersedia melalui API dan form web.
 
 #### Tahap 1 — Minta kode OTP
 
@@ -564,7 +655,15 @@ Buka tab **Network** (Chrome DevTools remote / Charles / Http Inspector) saat me
 | Method | Endpoint | Keterangan |
 |---|---|---|
 | POST | `/api/login` | Login email + password |
+| POST | `/api/register` | Registrasi email/telepon dan kirim OTP |
+| POST | `/api/register/verify-otp` | Verifikasi OTP registrasi |
+| POST | `/api/register/resend-otp` | Kirim ulang OTP registrasi |
 | POST | `/api/auth/google` | Login / register via Google |
+| POST | `/api/forgot-password` | Minta OTP reset email |
+| POST | `/api/reset-password` | Reset password dengan OTP email |
+| POST | `/api/forgot-password/phone` | Minta OTP reset WhatsApp |
+| POST | `/api/forgot-password/phone/verify` | Verifikasi OTP WhatsApp |
+| POST | `/api/reset-password/phone` | Reset password dengan token pemulihan |
 
 ### 🔒 Terproteksi (wajib `Authorization: Bearer`)
 
@@ -1364,6 +1463,15 @@ Sebelum laporan "sudah terhubung", pastikan semua tercentang:
 ### Fitur
 - [ ] Registrasi meminta OTP dan token hanya disimpan setelah OTP tervalidasi.
 - [ ] Pengiriman ulang memakai `/api/register/resend-otp`; tangani respons `503`/`429`.
+- [ ] Reset email memanggil `/api/forgot-password`, kemudian
+      `/api/reset-password` dengan `email`, `code`, `password`, dan
+      `password_confirmation`.
+- [ ] `409` dari `/api/forgot-password` dengan `login_method: "google"`
+      mengarahkan ke Google Sign-In; jangan meminta password/OTP lokal.
+- [ ] `503` saat meminta OTP email ditampilkan sebagai kegagalan pengiriman;
+      `422` saat reset menampilkan kesalahan OTP/password.
+- [ ] `POST /api/forgot-password` email tak dikenal tetap memberi `200` generik;
+      jangan menganggap OTP sudah terkirim tanpa email yang diterima.
 - [ ] Alur pemulihan telepon memanggil `/api/forgot-password/phone`, `/verify`, lalu `/api/reset-password/phone`.
 - [ ] `reset_token` hanya disimpan sementara dan dibuang setelah reset selesai.
 - [ ] Respons generik `200` pada permintaan OTP tidak dianggap sebagai bukti kode pasti terkirim.
@@ -1409,6 +1517,9 @@ Sebelum laporan "sudah terhubung", pastikan semua tercentang:
 | **401** di `/api/auth/google` | ID token invalid/kedaluwarsa atau audience salah | Ulangi Google Sign-In dan pastikan `serverClientId` memakai Web Client ID dari project yang benar |
 | **404** di `/api/auth/google` | `mode=login` tetapi akun belum terdaftar | Arahkan pengguna ke registrasi |
 | **409** di `/api/auth/google` | OTP belum selesai atau akun tertaut ke Google ID lain | Lanjutkan verifikasi OTP atau minta bantuan untuk penautan akun |
+| **409** di `/api/forgot-password` | Email terkait akun Google | Arahkan ke Google Sign-In; tidak ada OTP reset |
+| **503** di `/api/forgot-password` | Pengiriman OTP email gagal | Tampilkan gagal kirim dan minta mencoba lagi nanti |
+| **422** di `/api/reset-password` | OTP salah/kedaluwarsa, batas percobaan, atau validasi password | Tampilkan `message`/`errors`, jangan retry otomatis |
 | **422** `id_token` | ID token tidak dikirim | Ambil ID token dari Google Sign-In dan kirim sebagai `id_token` |
 | **422** `mode` | Field `mode` tidak dikirim / salah nilai | Sertakan `mode` (`login` atau `register`) |
 | **422** `prohibits` | Kirim `saldo` **dan** `saldo_awal` | Kirim salah satu saja |

@@ -88,10 +88,65 @@ akan menghasilkan **405 Method Not Allowed**. Kirim JSON dengan `email` atau
 belum diverifikasi/tidak aktif/ditangguhkan, atau rate limit 5 percobaan
 per identifier tercapai. Baca isi `errors` untuk penyebabnya.
 
-Lupa password hanya menerima **POST** dengan JSON `{ "email": "..." }`.
-Reset link hanya dikirim untuk akun yang menggunakan password Finance App;
-akun yang terhubung dengan Google harus masuk melalui Google. Respons **200**
-tetap sama untuk setiap alamat email agar jenis/keberadaan akun tidak bocor.
+Reset password lewat email menggunakan OTP 6 digit. Kirim
+`POST /api/forgot-password` dengan JSON `{ "email": "..." }`, lalu masukkan
+`code` yang diterima melalui email bersama `email`, `password`, dan
+`password_confirmation` ke `POST /api/reset-password`. OTP berlaku 10 menit
+dan maksimal 5 percobaan. Respons permintaan selalu generik untuk email yang
+tidak terdaftar. Jika alamat terhubung ke akun Google, API membalas **409**
+dengan `login_method: "google"`; aplikasi harus mengarahkan pengguna ke
+Google Sign-In. Akun Google-only tidak menerima OTP reset password.
+
+Contoh respons request untuk email lokal maupun email yang tidak ditemukan:
+
+```json
+{
+  "message": "If the account is eligible, we have emailed a 6-digit password reset code."
+}
+```
+
+Contoh respons untuk akun Google:
+
+```json
+{
+  "message": "Akun ini menggunakan Google. Silakan masuk dengan Google.",
+  "login_method": "google"
+}
+```
+
+Saat request berhasil untuk akun lokal, kode dikirim melalui email dan tidak
+dikembalikan di response. API memakai `Accept: application/json` dan
+`Content-Type: application/json`; endpoint ini publik dan tidak memerlukan
+Bearer token. Jika email provider gagal, request membalas **503**. Request OTP
+dan reset dibatasi **6 kali per menit per IP**, serta request email juga dibatasi
+satu kali per 60 detik per alamat.
+
+Untuk reset melalui API, `POST /api/reset-password` menerima:
+
+```json
+{
+  "email": "user@example.com",
+  "code": "481926",
+  "password": "passwordBaru123",
+  "password_confirmation": "passwordBaru123"
+}
+```
+
+Berhasil → **200**. OTP salah, kedaluwarsa, atau percobaan habis → **422**.
+Password harus memenuhi `Password::defaults()` dan sama dengan konfirmasinya.
+Endpoint masih menerima `token` untuk menyelesaikan reset link lama yang
+diterbitkan sebelum migrasi ke OTP; request baru sebaiknya menggunakan `code`.
+
+### Integrasi web
+
+Form `GET /forgot-password` menyediakan pemulihan lewat email atau nomor
+telepon. Email lokal dikirimi OTP dan browser diarahkan ke `GET
+/reset-password/otp`; form berikutnya mengirim `email`, `code`, password baru,
+dan konfirmasi melalui `POST /reset-password/otp`. Akun Google diarahkan ke
+`/auth/google`. Untuk nomor, web mengirim `POST /forgot-password/phone`,
+kemudian memakai halaman OTP yang sama; submit dilakukan ke
+`POST /reset-password/otp/phone`. Route web memakai session dan CSRF, bukan
+JSON/Bearer token.
 
 Pemulihan lewat nomor telepon menggunakan WhatsApp/Fonnte dan tiga request:
 
@@ -118,8 +173,8 @@ Kode OTP berlaku 10 menit, maksimal 5 percobaan, dan token pemulihan hanya
 berlaku 10 menit serta hanya dapat digunakan sekali. Permintaan kode hanya
 tersedia untuk nomor akun yang sudah terverifikasi dan tidak tertaut ke Google.
 Endpoint permintaan selalu memberi respons generik; pastikan `FONNTE_TOKEN`
-telah dikonfigurasi agar WhatsApp dapat menerima pesan. Form web lupa password
-belum mencakup alur nomor telepon.
+telah dikonfigurasi agar WhatsApp dapat menerima pesan. Form web juga mendukung
+pemulihan melalui nomor telepon/WhatsApp.
 
 `/api/forgot-password/phone` dibatasi 5 request/menit per IP, endpoint verifikasi
 10 request/menit, dan endpoint reset 5 request/menit. Jika batas IP tercapai,
@@ -137,8 +192,8 @@ membalas `422`.
 | POST | `/api/register/verify-otp` | Verifikasi 6 digit kode OTP (mengaktifkan akun & mengembalikan token) |
 | POST | `/api/register/resend-otp` | Kirim ulang OTP registrasi (body: `user_id`; batas 6 per 15 menit per akun dan 10 per menit per IP) |
 | POST | `/api/auth/google` | Login / Register Google (wajib `id_token` dan `mode`; Web Client ID sebagai audience) |
-| POST | `/api/forgot-password` | Kirim token/link reset password ke email |
-| POST | `/api/reset-password` | Ganti password baru menggunakan token reset |
+| POST | `/api/forgot-password` | Kirim OTP reset password ke email |
+| POST | `/api/reset-password` | Ganti password menggunakan OTP email (atau token link lama yang masih berlaku) |
 | POST | `/api/forgot-password/phone` | Minta kode OTP pemulihan lewat WhatsApp |
 | POST | `/api/forgot-password/phone/verify` | Verifikasi OTP dan memperoleh token pemulihan |
 | POST | `/api/reset-password/phone` | Ganti password dengan token pemulihan telepon |
@@ -478,7 +533,8 @@ GET /api/notifications?read=0
 | **405** | Transaksi transfer diubah/dihapus | Tidak bisa — memang immutable |
 | **419** | **URL tanpa prefix `/api`** → CSRF token mismatch | Perbaiki base URL |
 | **422** | Validasi / saldo kurang / duplikat 30 detik / OTP salah atau kedaluwarsa / rate limit login | Baca `errors` |
-| **503** | Pengiriman OTP registrasi melalui email/WhatsApp gagal atau Fonnte belum dikonfigurasi | Perbaiki konfigurasi provider lalu coba registrasi kembali |
+| **409** | Email akun Google digunakan untuk reset password | Arahkan ke Google Sign-In |
+| **503** | Pengiriman OTP registrasi/reset email gagal atau Fonnte belum dikonfigurasi | Periksa konfigurasi provider dan log |
 | **429** | Throttle endpoint (mis. pemulihan nomor telepon) | Tunggu sesuai `Retry-After`, lalu coba kembali |
 | **403** | (Apache XAMPP di port 8000) | Pakai port 8003 |
 

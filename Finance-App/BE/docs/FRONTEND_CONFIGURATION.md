@@ -23,6 +23,9 @@ Content-Type: application/json
 Authorization: Bearer <sanctum_token>
 ```
 *(Header `Authorization` hanya dikosongkan untuk endpoint publik seperti `/login`, `/register`, `/register/verify-otp`, `/register/resend-otp`, dan `/auth/google`).*
+Semua endpoint forgot/reset password juga publik: jangan kirim Bearer token.
+Untuk endpoint API JSON, tetap kirim `Accept: application/json` dan
+`Content-Type: application/json`.
 
 ---
 
@@ -52,13 +55,26 @@ Backend Finance App **menyimpan seluruh data keuangan dalam USD** sebagai *base 
 | `POST` | `/api/register/verify-otp` | Verifikasi 6 digit kode OTP (mengaktifkan akun & mengembalikan token) | Publik |
 | `POST` | `/api/register/resend-otp` | Kirim ulang OTP registrasi (`user_id`) | Publik |
 | `POST` | `/api/login` | Login dengan email/phone + password | Publik |
-| `POST` | `/api/forgot-password` | Kirim link/token reset password ke email | Publik |
-| `POST` | `/api/reset-password` | Ubah password baru menggunakan token reset | Publik |
+| `POST` | `/api/forgot-password` | Kirim OTP reset password ke email | Publik |
+| `POST` | `/api/reset-password` | Ubah password menggunakan OTP email | Publik |
 | `POST` | `/api/forgot-password/phone` | Minta OTP pemulihan lewat WhatsApp | Publik |
 | `POST` | `/api/forgot-password/phone/verify` | Verifikasi OTP, menerima `reset_token` | Publik |
 | `POST` | `/api/reset-password/phone` | Ubah password menggunakan `reset_token` | Publik |
 | `PUT` | `/api/password` | Mengganti password akun (wajib login) | **Wajib Bearer Token** |
 | `POST` | `/api/logout` | Logout (menghapus token Sanctum di database) | **Wajib Bearer Token** |
+
+### Reset password melalui web
+
+`GET /forgot-password` menampilkan pilihan email dan nomor telepon. Akun lokal
+yang memakai email menerima OTP melalui email; setelah mengirim form, browser
+diarahkan ke `/reset-password/otp` untuk mengisi kode dan password baru.
+Submit menggunakan session web dan CSRF. Jika email milik akun Google, backend
+mengarahkan browser ke `/auth/google`; akun tersebut tidak menerima OTP reset.
+
+Untuk pemulihan nomor, form mengirim nomor telepon ke
+`POST /forgot-password/phone`; OTP dikirim via WhatsApp jika nomor memenuhi
+syarat. Kode dan password baru dikirim pada form `/reset-password/otp/phone`.
+Route web ini tidak menggunakan prefix `/api` atau Bearer token.
 
 ---
 
@@ -74,6 +90,38 @@ registrasi telepon, API mengembalikan `503` dan akun tidak dibuat. OTP berlaku
 endpoint kirim ulang dibatasi 10 request/menit per IP dan 6 kali/15 menit per akun.
 Kirim ulang dengan `POST /api/register/resend-otp`, body
 `{ "user_id": 12 }`; respons `503` berarti kode tidak berhasil dikirim.
+
+### Pemulihan password email (API)
+
+`POST /api/forgot-password` menerima `{ "email": "user@example.com" }`.
+Akun lokal menerima OTP 6 digit melalui email; OTP berlaku 10 menit dan
+maksimal 5 percobaan. Respons `200` generik juga diberikan untuk email yang
+tidak terdaftar. Jika email terhubung ke akun Google, API membalas `409`
+dengan `login_method: "google"` dan pesan untuk masuk menggunakan Google.
+Jangan menyimpan atau mengharapkan kode OTP di response; backend hanya
+mengirimkannya melalui email. Jika pengiriman gagal, API membalas `503`.
+Request dan reset dibatasi 6 kali/menit per IP; request email juga dibatasi
+satu kali per 60 detik per alamat.
+
+Setelah OTP diterima, kirim:
+
+```json
+POST /api/reset-password
+{
+  "email": "user@example.com",
+  "code": "481926",
+  "password": "passwordBaru123",
+  "password_confirmation": "passwordBaru123"
+}
+```
+
+Kode salah/kedaluwarsa atau batas percobaan habis menghasilkan `422`.
+Email tidak dikenal memberi response sukses generik tanpa mengirim kode.
+Endpoint reset menerima password baru langsung saat OTP dikirim:
+tidak ada endpoint verifikasi email OTP yang terpisah.
+
+API ini publik; kirim `Accept: application/json` dan
+`Content-Type: application/json`, tanpa header Sanctum.
 
 ### Pemulihan password nomor telepon (API)
 

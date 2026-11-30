@@ -13,7 +13,7 @@ return [
     */
 
     'user' => "We can't find a user with that email address.",
-    'sent' => "If the account is eligible, we have emailed a password reset link.",
+    'sent' => 'If the account is eligible, we have emailed a 6-digit password reset code.',
     'reset' => 'Your password has been reset!',
     'throttled' => 'Please wait before retrying.',
     'token' => 'This password reset token is invalid.',

@@ -37,8 +37,10 @@ Route::post('/register/resend-otp', [RegisteredUserController::class, 'apiResend
     ->middleware('throttle:10,1');
 Route::post('/auth/google', [GoogleAuthController::class, 'apiGoogleLogin'])
     ->middleware('throttle:10,1');
-Route::post('/forgot-password', [PasswordResetLinkController::class, 'apiStore']);
-Route::post('/reset-password', [NewPasswordController::class, 'apiStore']);
+Route::post('/forgot-password', [PasswordResetLinkController::class, 'apiStore'])
+    ->middleware('throttle:6,1');
+Route::post('/reset-password', [NewPasswordController::class, 'apiStore'])
+    ->middleware('throttle:6,1');
 Route::post('/forgot-password/phone', [PhonePasswordResetController::class, 'requestCode'])
     ->middleware('throttle:5,1');
 Route::post('/forgot-password/phone/verify', [PhonePasswordResetController::class, 'verifyCode'])

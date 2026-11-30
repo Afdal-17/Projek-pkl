@@ -4,17 +4,18 @@ namespace App\Http\Controllers\Auth;
 
 use App\Http\Controllers\Controller;
 use App\Models\User;
+use App\Services\PasswordResetOtpService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
-use Illuminate\Support\Facades\Hash;
-use Illuminate\Support\Str;
 use Illuminate\View\View;
 use Throwable;
 
 class PasswordResetLinkController extends Controller
 {
+    public function __construct(private PasswordResetOtpService $passwordResetOtp) {}
+
     /**
      * Display the password reset link request view.
      */
@@ -24,21 +25,30 @@ class PasswordResetLinkController extends Controller
     }
 
     /**
-     * Handle an incoming password reset link request via API.
+     * Send a password-reset OTP to a local account's email address.
      */
     public function apiStore(Request $request): JsonResponse
     {
-        $request->validate([
+        $validated = $request->validate([
             'email' => ['required', 'email'],
         ]);
 
         $cache = Cache::store(app()->environment('testing') ? 'array' : 'file');
-        $emailKey = hash('sha256', strtolower((string) $request->input('email')));
+        $email = strtolower($validated['email']);
+        $emailKey = hash('sha256', $email);
         $throttleKey = 'password-reset:throttle:'.$emailKey;
+        $user = User::where('email', $email)->first();
 
         $sukses = fn (): JsonResponse => response()->json([
             'message' => __('passwords.sent'),
         ], 200);
+
+        if ($user?->usesGoogleSignIn()) {
+            return response()->json([
+                'message' => 'Akun ini menggunakan Google. Silakan masuk dengan Google.',
+                'login_method' => 'google',
+            ], 409);
+        }
 
         if ($cache->has($throttleKey)) {
             return $sukses();
@@ -46,16 +56,15 @@ class PasswordResetLinkController extends Controller
 
         $cache->put($throttleKey, true, now()->addSeconds(60));
 
-        $user = User::where('email', $request->input('email'))->first();
-
-        if ($user && ! $user->usesGoogleSignIn()) {
-            $token = Str::random(64);
-            $cache->put('password-reset:token:'.$emailKey, Hash::make($token), now()->addMinutes(60));
-
+        if ($user) {
             try {
-                $user->sendPasswordResetNotification($token);
+                $this->passwordResetOtp->sendEmailCode($user);
             } catch (Throwable $e) {
                 report($e);
+
+                return response()->json([
+                    'message' => 'Kode reset password gagal dikirim. Silakan coba lagi nanti.',
+                ], 503);
             }
         }
 
@@ -63,51 +72,51 @@ class PasswordResetLinkController extends Controller
     }
 
     /**
-     * Handle an incoming password reset link request.
-     *
+     * Send a password-reset OTP for the web flow.
      */
     public function store(Request $request): RedirectResponse
     {
-        $request->validate([
+        $validated = $request->validate([
             'email' => ['required', 'email'],
         ]);
 
         $cache = Cache::store(app()->environment('testing') ? 'array' : 'file');
-        $emailKey = hash('sha256', strtolower((string) $request->input('email')));
+        $email = strtolower($validated['email']);
+        $emailKey = hash('sha256', $email);
         $throttleKey = 'password-reset:throttle:'.$emailKey;
+        $user = User::where('email', $email)->first();
 
-        // Respons sukses yang sama persis untuk semua alamat email — terdaftar
-        // maupun tidak — agar keberadaan akun tidak bisa ditebak dari isi
-        // respons (mencegah user enumeration).
-        $sukses = fn (): RedirectResponse => back()
-            ->withInput($request->only('email'))
-            ->with('status', __('passwords.sent'));
+        if ($user?->usesGoogleSignIn()) {
+            return redirect()->route('auth.google')
+                ->with('status', 'Akun ini menggunakan Google. Silakan masuk dengan Google.');
+        }
 
-        // Throttle diterapkan SEBELUM lookup dan juga untuk email yang tidak
-        // terdaftar, sehingga pola respons tetap identik saat di-probe.
         if ($cache->has($throttleKey)) {
-            return $sukses();
+            $request->session()->forget('password_reset_phone');
+            $request->session()->put('password_reset_email', $email);
+
+            return redirect()->route('password.reset.otp')
+                ->with('status', 'Jika akun dapat dipulihkan, kode reset akan dikirim ke email Anda.');
         }
 
         $cache->put($throttleKey, true, now()->addSeconds(60));
 
-        $user = User::where('email', $request->input('email'))->first();
+        if ($user) {
+            try {
+                $this->passwordResetOtp->sendEmailCode($user);
+            } catch (Throwable $e) {
+                report($e);
 
-        if (! $user || $user->usesGoogleSignIn()) {
-            return $sukses();
+                return back()
+                    ->withInput($request->only('email'))
+                    ->withErrors(['email' => 'Kode reset password gagal dikirim. Silakan coba lagi nanti.']);
+            }
         }
 
-        $token = Str::random(64);
-        $cache->put('password-reset:token:'.$emailKey, Hash::make($token), now()->addMinutes(60));
+        $request->session()->forget('password_reset_phone');
+        $request->session()->put('password_reset_email', $email);
 
-        try {
-            $user->sendPasswordResetNotification($token);
-        } catch (Throwable $e) {
-            // Kegagalan SMTP tidak boleh membocorkan status akun lewat pesan
-            // error yang berbeda; laporkan ke log dan tetap balas sukses.
-            report($e);
-        }
-
-        return $sukses();
+        return redirect()->route('password.reset.otp')
+            ->with('status', 'Jika akun dapat dipulihkan, kode reset akan dikirim ke email Anda.');
     }
 }

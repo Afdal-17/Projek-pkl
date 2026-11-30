@@ -23,21 +23,27 @@ class AdminController extends Controller
         foreach (range(6, 0) as $daysAgo) {
             $date = $today->copy()->subDays($daysAgo);
             $days[] = $date->format('D');
-            $newUsersByDay[] = User::whereDate('created_at', $date)->count();
-            $totalUsersByDay[] = User::where('created_at', '<', $date->copy()->addDay())->count();
+            $newUsersByDay[] = User::where('role', 'user')
+                ->whereDate('created_at', $date)
+                ->count();
+            $totalUsersByDay[] = User::where('role', 'user')
+                ->where('created_at', '<', $date->copy()->addDay())
+                ->count();
         }
 
         return view('admin.dashboard', [
             'summary' => [
-                'total_user' => User::count(),
-                'user_aktif' => User::where('status', true)->count(),
-                'user_online' => User::where('status', true)
+                'total_user' => User::where('role', 'user')->count(),
+                'user_aktif' => User::where('role', 'user')->where('status', true)->count(),
+                'user_online' => User::where('role', 'user')->where('status', true)
                     ->where('last_seen_at', '>=', now()->subMinutes(5))
                     ->count(),
-                'user_baru_minggu_ini' => User::whereBetween('created_at', [$today->copy()->subDays(6), now()])->count(),
+                'user_baru_minggu_ini' => User::where('role', 'user')
+                    ->whereBetween('created_at', [$today->copy()->subDays(6), now()])
+                    ->count(),
                 'total_transaksi' => Transaksi::count(),
             ],
-            'users' => User::orderByDesc('id_user')->limit(5)->get(),
+            'users' => User::where('role', 'user')->orderByDesc('id_user')->limit(5)->get(),
             'days' => $days,
             'chart' => [
                 'total' => $totalUsersByDay,
