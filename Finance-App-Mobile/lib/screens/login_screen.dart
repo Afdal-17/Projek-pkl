@@ -2,7 +2,6 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
-import 'package:google_sign_in/google_sign_in.dart';
 import '../data/admin_dummy_data.dart';
 import '../services/auth_service.dart';
 import '../theme/app_colors.dart';
@@ -14,6 +13,31 @@ import 'reset_password_screen.dart';
 
 TextStyle _inter(double size, FontWeight weight, Color color) =>
     GoogleFonts.inter(fontSize: size, fontWeight: weight, color: color);
+
+/// Mengarahkan pengguna Google Auth yang masih berstatus pending OTP ke layar verifikasi.
+void _openGoogleOtpVerification(
+  BuildContext context,
+  VoidCallback onVerified,
+) {
+  final userId = AuthService.lastGoogleUserId!;
+  final email = AuthService.lastGoogleEmail ?? '';
+  final deliveryFailed = AuthService.lastGoogleOtpDeliveryFailed;
+  Navigator.of(context).push(
+    MaterialPageRoute(
+      builder: (_) => OtpVerificationScreen(
+        userId: userId,
+        targetEmail: email,
+        isWhatsApp: false,
+        initialErrorMessage: deliveryFailed ? AuthService.lastLoginError : null,
+        canResendImmediately: deliveryFailed,
+        onVerificationSuccess: () {
+          Navigator.of(context).pop();
+          onVerified();
+        },
+      ),
+    ),
+  );
+}
 
 class LoginScreen extends StatefulWidget {
   const LoginScreen({super.key, required this.onLoginSuccess});
@@ -122,21 +146,7 @@ class _LoginScreenState extends State<LoginScreen> {
         widget.onLoginSuccess();
       } else if (AuthService.lastGoogleRequiresOtp) {
         if (AuthService.lastGoogleUserId != null) {
-          final userId = AuthService.lastGoogleUserId!;
-          final email = AuthService.lastGoogleEmail ?? '';
-          Navigator.of(context).push(
-            MaterialPageRoute(
-              builder: (_) => OtpVerificationScreen(
-                userId: userId,
-                targetEmail: email,
-                isWhatsApp: false,
-                onVerificationSuccess: () {
-                  Navigator.of(context).pop();
-                  widget.onLoginSuccess();
-                },
-              ),
-            ),
-          );
+          _openGoogleOtpVerification(context, widget.onLoginSuccess);
         } else {
           setState(() {
             _errorMessage = AuthService.lastLoginError ??
@@ -146,13 +156,22 @@ class _LoginScreenState extends State<LoginScreen> {
       } else {
         final err = AuthService.lastLoginError ?? 'Google sign-in failed.';
         final googleAcc = AuthService.lastGoogleAccount;
-        if (googleAcc != null &&
-            (err.toLowerCase().contains('not found') ||
-                err.toLowerCase().contains('tidak ditemukan') ||
-                err.toLowerCase().contains('sign up first') ||
-                err.toLowerCase().contains('belum terdaftar'))) {
-          setState(() => _errorMessage = err);
-          _showGoogleSignUpPrompt(googleAcc);
+        final bool isNotFound = AuthService.lastGoogleAccountNotFound ||
+            err.toLowerCase().contains('not found') ||
+            err.toLowerCase().contains('tidak ditemukan') ||
+            err.toLowerCase().contains('sign up first') ||
+            err.toLowerCase().contains('belum terdaftar');
+        if (isNotFound) {
+          final emailLabel = (googleAcc != null && googleAcc.email.isNotEmpty)
+              ? googleAcc.email
+              : 'this Google account';
+          _goToRegister(
+            context,
+            initialName: googleAcc?.displayName,
+            initialEmail: googleAcc?.email,
+            initialInfoMessage:
+                'No account found for $emailLabel. Please sign up first using the form below or tap "Sign up with Google".',
+          );
         } else {
           setState(() => _errorMessage = err);
           if (err.toLowerCase().contains('suspended') ||
@@ -168,164 +187,6 @@ class _LoginScreenState extends State<LoginScreen> {
         _errorMessage = 'Google sign-in error: ${e.toString()}';
       });
     }
-  }
-
-  void _showGoogleSignUpPrompt(GoogleSignInAccount googleAcc) {
-    showDialog(
-      context: context,
-      barrierDismissible: true,
-      builder: (ctx) => Dialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-        backgroundColor: Colors.white,
-        insetPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
-        child: Padding(
-          padding: const EdgeInsets.all(22),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Container(
-                    width: 44,
-                    height: 44,
-                    decoration: BoxDecoration(
-                      color: const Color(0xFFEFF6FF),
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    child: const Icon(
-                      Icons.person_add_alt_1_rounded,
-                      color: Color(0xFF2563EB),
-                      size: 22,
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  const Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          'Create New Account?',
-                          style: TextStyle(
-                            fontSize: 18,
-                            fontWeight: FontWeight.w700,
-                            color: AppColors.ink,
-                          ),
-                        ),
-                        SizedBox(height: 3),
-                        Text(
-                          'No account was found for this Google email',
-                          style: TextStyle(
-                            fontSize: 12,
-                            color: AppColors.muted,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 16),
-              Text(
-                'Would you like to automatically create and register an account for ${googleAcc.email}?',
-                style: const TextStyle(
-                  fontSize: 14,
-                  color: AppColors.dark,
-                  height: 1.4,
-                ),
-              ),
-              const SizedBox(height: 20),
-              Row(
-                children: [
-                  Expanded(
-                    child: OutlinedButton(
-                      onPressed: () => Navigator.of(ctx).pop(),
-                      style: OutlinedButton.styleFrom(
-                        side: const BorderSide(color: AppColors.line),
-                        padding: const EdgeInsets.symmetric(vertical: 12),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(12),
-                        ),
-                      ),
-                      child: const Text(
-                        'Cancel',
-                        style: TextStyle(
-                          fontSize: 13,
-                          fontWeight: FontWeight.w600,
-                          color: AppColors.ink,
-                        ),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: ElevatedButton(
-                      onPressed: () async {
-                        Navigator.of(ctx).pop();
-                        setState(() => _isLoading = true);
-                        final regSuccess =
-                            await AuthService.registerWithGoogle();
-                        if (!mounted) return;
-                        setState(() => _isLoading = false);
-                        if (regSuccess) {
-                          widget.onLoginSuccess();
-                        } else if (AuthService.lastGoogleRequiresOtp) {
-                          if (AuthService.lastGoogleUserId != null) {
-                            final userId = AuthService.lastGoogleUserId!;
-                            final email = AuthService.lastGoogleEmail ?? '';
-                            Navigator.of(context).push(
-                              MaterialPageRoute(
-                                builder: (_) => OtpVerificationScreen(
-                                  userId: userId,
-                                  targetEmail: email,
-                                  isWhatsApp: false,
-                                  onVerificationSuccess: () {
-                                    Navigator.of(context).pop();
-                                    widget.onLoginSuccess();
-                                  },
-                                ),
-                              ),
-                            );
-                          } else {
-                            setState(() {
-                              _errorMessage = AuthService.lastLoginError ??
-                                  'Verification required, but user ID was missing from server response.';
-                            });
-                          }
-                        } else {
-                          setState(() {
-                            _errorMessage = AuthService.lastLoginError ??
-                                'Failed to create Google account.';
-                          });
-                        }
-                      },
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: AppColors.dark,
-                        foregroundColor: Colors.white,
-                        elevation: 0,
-                        padding: const EdgeInsets.symmetric(vertical: 12),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(12),
-                        ),
-                      ),
-                      child: const Text(
-                        'Create Account',
-                        style: TextStyle(
-                          fontSize: 13,
-                          fontWeight: FontWeight.w600,
-                          color: Colors.white,
-                        ),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
   }
 
   void _showSuspendedAccountDialog(String rawMessage) {
@@ -843,17 +704,30 @@ class _LoginScreenState extends State<LoginScreen> {
 
   void _goToForgotPassword(BuildContext context) {
     Navigator.of(context).push(
-      MaterialPageRoute(builder: (_) => const ForgotPasswordScreen()),
+      MaterialPageRoute(
+        builder: (_) => ForgotPasswordScreen(
+          onContinueWithGoogle: () {
+            Navigator.of(context).pop();
+            _handleGoogleLogin();
+          },
+        ),
+      ),
     );
   }
 
-  void _goToRegister(BuildContext context, {String? initialName, String? initialEmail}) {
+  void _goToRegister(
+    BuildContext context, {
+    String? initialName,
+    String? initialEmail,
+    String? initialInfoMessage,
+  }) {
     setState(() => _errorMessage = null);
     Navigator.of(context).push(
       MaterialPageRoute(
         builder: (_) => RegisterScreen(
           initialName: initialName,
           initialEmail: initialEmail,
+          initialInfoMessage: initialInfoMessage,
           onRegisterSuccess: () {
             Navigator.of(context).pop();
             widget.onLoginSuccess();
@@ -867,7 +741,9 @@ class _LoginScreenState extends State<LoginScreen> {
 enum ForgotPasswordMethod { email, phone }
 
 class ForgotPasswordScreen extends StatefulWidget {
-  const ForgotPasswordScreen({super.key});
+  const ForgotPasswordScreen({super.key, this.onContinueWithGoogle});
+
+  final VoidCallback? onContinueWithGoogle;
 
   @override
   State<ForgotPasswordScreen> createState() => _ForgotPasswordScreenState();
@@ -902,6 +778,7 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
   // Status
   bool _isLoading = false;
   bool _emailSuccess = false;
+  bool _requiresGoogleSignIn = false;
   String? _errorMessage;
 
   @override
@@ -978,6 +855,7 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
     setState(() {
       _isLoading = true;
       _errorMessage = null;
+      _requiresGoogleSignIn = false;
     });
 
     final result = await AuthService.forgotPassword(email);
@@ -987,13 +865,15 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
     if (result) {
       setState(() {
         _emailSuccess = true;
+        _requiresGoogleSignIn = false;
         _isLoading = false;
       });
     } else {
       setState(() {
         _isLoading = false;
+        _requiresGoogleSignIn = AuthService.lastForgotPasswordRequiresGoogle;
         _errorMessage = AuthService.lastForgotPasswordError ??
-            'Failed to send reset link. Please check your email and try again.';
+            'Failed to request password reset OTP. Please check your email and try again.';
       });
     }
   }
@@ -1174,7 +1054,7 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
 
   String get _cardSubtitle {
     if (_emailSuccess) {
-      return 'We sent a password reset link to ${_emailController.text.trim()}. Please check your inbox and follow the instructions.';
+      return 'If an account is registered for ${_emailController.text.trim()}, a 6-digit OTP code has been sent (valid for 10 minutes). Please check your inbox or spam folder.';
     }
     if (_method == ForgotPasswordMethod.phone) {
       if (_phoneStep == 1) {
@@ -1188,7 +1068,7 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
       }
       return 'Enter your registered phone number and we will send you a verification code via WhatsApp.';
     }
-    return 'No problem. Enter your email address and we will send you a password reset link.';
+    return 'No problem. Enter your email address and we will send a 6-digit OTP code to reset your password.';
   }
 
   @override
@@ -1276,6 +1156,7 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
                                     setState(() {
                                       _method = ForgotPasswordMethod.email;
                                       _errorMessage = null;
+                                      _requiresGoogleSignIn = false;
                                     });
                                   },
                                 ),
@@ -1291,6 +1172,7 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
                                     setState(() {
                                       _method = ForgotPasswordMethod.phone;
                                       _errorMessage = null;
+                                      _requiresGoogleSignIn = false;
                                     });
                                   },
                                 ),
@@ -1334,6 +1216,46 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
                             ],
                           ),
                         ),
+                        if (_requiresGoogleSignIn &&
+                            _method == ForgotPasswordMethod.email) ...[
+                          const SizedBox(height: 12),
+                          SizedBox(
+                            width: double.infinity,
+                            height: 46,
+                            child: OutlinedButton(
+                              onPressed: () {
+                                if (widget.onContinueWithGoogle != null) {
+                                  widget.onContinueWithGoogle!();
+                                } else {
+                                  Navigator.of(context).pop();
+                                }
+                              },
+                              style: OutlinedButton.styleFrom(
+                                backgroundColor: Colors.white,
+                                foregroundColor: AppColors.ink,
+                                side: const BorderSide(color: AppColors.line),
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(12),
+                                ),
+                              ),
+                              child: Row(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                children: [
+                                  const GoogleLogo(size: 18),
+                                  const SizedBox(width: 10),
+                                  Text(
+                                    'Continue with Google',
+                                    style: _inter(
+                                      14,
+                                      FontWeight.w600,
+                                      AppColors.ink,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ],
                       ],
 
                       const SizedBox(height: 20),
@@ -1352,6 +1274,25 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
         ),
       ),
     );
+  }
+
+  Future<void> _openResetPasswordScreen({String? initialEmail}) async {
+    final resetDone = await Navigator.of(context).push<bool>(
+      MaterialPageRoute(
+        builder: (_) => ResetPasswordScreen(
+          initialEmail: initialEmail,
+          onContinueWithGoogle: widget.onContinueWithGoogle != null
+              ? () {
+                  Navigator.of(context).pop();
+                  widget.onContinueWithGoogle!();
+                }
+              : null,
+        ),
+      ),
+    );
+    if (resetDone == true && mounted) {
+      Navigator.of(context).pop();
+    }
   }
 
   Widget _buildEmailFlow() {
@@ -1375,16 +1316,10 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
           ),
           const SizedBox(height: 20),
           AppButton(
-            label: 'Enter Reset Token / Password',
-            onPressed: () {
-              Navigator.of(context).push(
-                MaterialPageRoute(
-                  builder: (_) => ResetPasswordScreen(
-                    initialEmail: _emailController.text.trim(),
-                  ),
-                ),
-              );
-            },
+            label: 'Enter OTP & Reset Password',
+            onPressed: () => _openResetPasswordScreen(
+              initialEmail: _emailController.text.trim(),
+            ),
             background: AppColors.dark,
           ),
           const SizedBox(height: 12),
@@ -1393,6 +1328,7 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
               onPressed: () {
                 setState(() {
                   _emailSuccess = false;
+                  _requiresGoogleSignIn = false;
                   _errorMessage = null;
                 });
               },
@@ -1453,7 +1389,7 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
         ),
         const SizedBox(height: 20),
         AppButton(
-          label: _isLoading ? 'Sending Link...' : 'Email Password Reset Link',
+          label: _isLoading ? 'Sending OTP...' : 'Send Reset OTP',
           onPressed: _isLoading ? () {} : _handleEmailReset,
           background: _isLoading ? AppColors.muted : AppColors.dark,
         ),
@@ -1461,18 +1397,13 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
         Center(
           child: TextButton(
             onPressed: () {
-              Navigator.of(context).push(
-                MaterialPageRoute(
-                  builder: (_) => ResetPasswordScreen(
-                    initialEmail: _emailController.text.trim().isNotEmpty
-                        ? _emailController.text.trim()
-                        : null,
-                  ),
-                ),
+              final email = _emailController.text.trim();
+              _openResetPasswordScreen(
+                initialEmail: email.isNotEmpty ? email : null,
               );
             },
             child: const Text(
-              'Have a reset token? Enter new password',
+              'Already have an OTP code? Reset password',
               style: TextStyle(
                 fontSize: 13,
                 color: AppColors.muted,
@@ -1866,11 +1797,13 @@ class RegisterScreen extends StatefulWidget {
     required this.onRegisterSuccess,
     this.initialName,
     this.initialEmail,
+    this.initialInfoMessage,
   });
 
   final VoidCallback onRegisterSuccess;
   final String? initialName;
   final String? initialEmail;
+  final String? initialInfoMessage;
 
   @override
   State<RegisterScreen> createState() => _RegisterScreenState();
@@ -1894,7 +1827,10 @@ class _RegisterScreenState extends State<RegisterScreen> {
     super.initState();
     _nameController = TextEditingController(text: widget.initialName ?? '');
     _emailController = TextEditingController(text: widget.initialEmail ?? '');
-    if (widget.initialEmail != null && widget.initialEmail!.isNotEmpty) {
+    if (widget.initialInfoMessage != null &&
+        widget.initialInfoMessage!.isNotEmpty) {
+      _infoMessage = widget.initialInfoMessage;
+    } else if (widget.initialEmail != null && widget.initialEmail!.isNotEmpty) {
       _infoMessage =
           'Google account connected (${widget.initialEmail}). Please enter a password to complete registration.';
     }
@@ -1926,21 +1862,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
         widget.onRegisterSuccess();
       } else if (AuthService.lastGoogleRequiresOtp) {
         if (AuthService.lastGoogleUserId != null) {
-          final userId = AuthService.lastGoogleUserId!;
-          final email = AuthService.lastGoogleEmail ?? '';
-          Navigator.of(context).push(
-            MaterialPageRoute(
-              builder: (_) => OtpVerificationScreen(
-                userId: userId,
-                targetEmail: email,
-                isWhatsApp: false,
-                onVerificationSuccess: () {
-                  Navigator.of(context).pop();
-                  widget.onRegisterSuccess();
-                },
-              ),
-            ),
-          );
+          _openGoogleOtpVerification(context, widget.onRegisterSuccess);
         } else {
           setState(() {
             _errorMessage = AuthService.lastLoginError ??
@@ -2081,7 +2003,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
         backgroundColor: AppColors.page,
         elevation: 0,
         scrolledUnderElevation: 0,
-        leadingWidth: 84,
+        leadingWidth: 104,
         leading: InkWell(
           onTap: () => Navigator.of(context).pop(),
           child: const Row(
@@ -2117,7 +2039,39 @@ class _RegisterScreenState extends State<RegisterScreen> {
                     textAlign: TextAlign.center,
                     style: _inter(15, FontWeight.w400, AppColors.muted),
                   ),
-                  const SizedBox(height: 28),
+                  if (_infoMessage != null) ...[
+                    const SizedBox(height: 18),
+                    Container(
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFEFF6FF),
+                        borderRadius: BorderRadius.circular(8),
+                        border: Border.all(color: const Color(0xFFBFDBFE)),
+                      ),
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Icon(
+                            Icons.info_outline_rounded,
+                            color: Color(0xFF2563EB),
+                            size: 18,
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              _infoMessage!,
+                              style: const TextStyle(
+                                color: Color(0xFF1E40AF),
+                                fontSize: 13,
+                                fontWeight: FontWeight.w500,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                  const SizedBox(height: 24),
                   _label('Full Name'),
                   const SizedBox(height: 8),
                   TextField(
@@ -2204,38 +2158,6 @@ class _RegisterScreenState extends State<RegisterScreen> {
                       ),
                     ),
                   ),
-                    if (_infoMessage != null) ...[
-                      const SizedBox(height: 16),
-                      Container(
-                        padding: const EdgeInsets.all(12),
-                        decoration: BoxDecoration(
-                          color: const Color(0xFFEFF6FF),
-                          borderRadius: BorderRadius.circular(8),
-                          border: Border.all(color: const Color(0xFFBFDBFE)),
-                        ),
-                        child: Row(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            const Icon(
-                              Icons.info_outline_rounded,
-                              color: Color(0xFF2563EB),
-                              size: 18,
-                            ),
-                            const SizedBox(width: 8),
-                            Expanded(
-                              child: Text(
-                                _infoMessage!,
-                                style: const TextStyle(
-                                  color: Color(0xFF1E40AF),
-                                  fontSize: 13,
-                                  fontWeight: FontWeight.w500,
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
                     if (_errorMessage != null) ...[
                       const SizedBox(height: 16),
                       Container(

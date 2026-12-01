@@ -19,6 +19,8 @@ class OtpVerificationScreen extends StatefulWidget {
     this.isWhatsApp = true,
     this.userId,
     this.targetEmail,
+    this.initialErrorMessage,
+    this.canResendImmediately = false,
   });
 
   final String targetPhone;
@@ -26,6 +28,8 @@ class OtpVerificationScreen extends StatefulWidget {
   final bool isWhatsApp;
   final int? userId;
   final String? targetEmail;
+  final String? initialErrorMessage;
+  final bool canResendImmediately;
 
   @override
   State<OtpVerificationScreen> createState() => _OtpVerificationScreenState();
@@ -46,7 +50,12 @@ class _OtpVerificationScreenState extends State<OtpVerificationScreen> {
     super.initState();
     _controllers = List.generate(_otpLength, (_) => TextEditingController());
     _focusNodes = List.generate(_otpLength, (_) => FocusNode());
-    _startCountdown();
+    _errorMessage = widget.initialErrorMessage;
+    if (widget.canResendImmediately) {
+      _countdown = 0;
+    } else {
+      _startCountdown();
+    }
   }
 
   @override
@@ -402,12 +411,14 @@ class _OtpVerificationScreenState extends State<OtpVerificationScreen> {
 
                   const SizedBox(height: 14),
 
-                  // Wrong phone number? Change number
+                  // Wrong email / phone number? Go back
                   Center(
                     child: GestureDetector(
                       onTap: () => Navigator.of(context).pop(),
                       child: Text(
-                        'Wrong phone number? Change number',
+                        isEmail
+                            ? 'Wrong email? Change email'
+                            : 'Wrong phone number? Change number',
                         style: _inter(12, FontWeight.w400, AppColors.muted),
                       ),
                     ),

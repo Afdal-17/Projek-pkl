@@ -32,6 +32,10 @@ class ApiConfig {
   static const String passwordEndpoint = '$baseUrl/password';
   static const String userEndpoint = '$baseUrl/user';
   static const String accountEndpoint = '$baseUrl/account';
+  static const String accountContactVerificationsEndpoint = '$baseUrl/account/contact-verifications';
+  static const String accountContactVerificationsResendEndpoint = '$baseUrl/account/contact-verifications/resend';
+  static const String accountContactVerificationsVerifyEndpoint = '$baseUrl/account/contact-verifications/verify';
+  static const String accountGoogleLinkEndpoint = '$baseUrl/account/google/link';
   static const String accountAvatarEndpoint = '$baseUrl/account/avatar';
   static const String googleAuthEndpoint = '$baseUrl/auth/google';
   static const String switchCurrencyEndpoint = '$baseUrl/account/currency';

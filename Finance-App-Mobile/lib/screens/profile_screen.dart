@@ -10,14 +10,45 @@ import '../utils/feedback.dart';
 import '../utils/refresh_notifier.dart';
 import '../widgets/app_card.dart';
 import '../widgets/app_header.dart';
+import '../widgets/account_contact_widgets.dart';
+import 'contact_otp_verification_screen.dart';
 import 'notifications_screen.dart';
 import '../services/api_config.dart';
 import '../services/api_service.dart';
 
 class ProfileScreen extends StatefulWidget {
-  const ProfileScreen({super.key, required this.onLogout});
+  const ProfileScreen({
+    super.key,
+    required this.onLogout,
+    this.profileLoader,
+    this.profileUpdater,
+    this.googleLinker,
+    this.contactVerificationRequester,
+    this.contactOtpVerifier,
+    this.contactOtpResender,
+    this.initialLoginMethod,
+  });
 
   final VoidCallback onLogout;
+  final Future<ApiResponse> Function()? profileLoader;
+  final Future<ApiResponse> Function({
+    String? name,
+    String? phone,
+    String? location,
+    String? currency,
+    String? email,
+  })? profileUpdater;
+  final Future<GoogleLinkResult> Function()? googleLinker;
+  final Future<ApiResponse> Function({
+    required String type,
+    String? value,
+  })? contactVerificationRequester;
+  final Future<ApiResponse> Function({
+    required String type,
+    required String code,
+  })? contactOtpVerifier;
+  final Future<ApiResponse> Function({required String type})? contactOtpResender;
+  final String? initialLoginMethod;
 
   @override
   State<ProfileScreen> createState() => _ProfileScreenState();
@@ -25,11 +56,23 @@ class ProfileScreen extends StatefulWidget {
 
 class _ProfileScreenState extends State<ProfileScreen> {
   String _activeTab = 'profile';
+  bool _isGoogleUser = false;
+  String _loginMethod = 'email';
+  bool _profileLoadedFromBackend = false;
 
   late final TextEditingController _nameCtrl;
   late final TextEditingController _emailCtrl;
   late final TextEditingController _phoneCtrl;
   late final TextEditingController _locationCtrl;
+
+  String _committedEmail = '';
+  String _committedPhone = '';
+
+  String? _emailVerifiedAt;
+  String? _phoneVerifiedAt;
+  String? _googleId;
+  List<PendingContactVerification> _pendingVerifications =
+      const <PendingContactVerification>[];
 
   final TextEditingController _currentPassCtrl = TextEditingController();
   final TextEditingController _newPassCtrl = TextEditingController();
@@ -40,6 +83,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
   bool _obscureConfirm = true;
   bool _isUpdatingPassword = false;
   bool _isPasswordUpdated = false;
+  bool _isLinkingGoogle = false;
+  String? _requestingOtpType;
 
   late String _selectedCurrency;
   bool _isCurrencyDropdownOpen = false;
@@ -60,6 +105,34 @@ class _ProfileScreenState extends State<ProfileScreen> {
         (_avatarUrl != null && _avatarUrl!.isNotEmpty);
   }
 
+  bool get _showEmailField => AccountContactVisibility.showEmailField(
+    committedEmail: _committedEmail,
+    committedPhone: _committedPhone,
+    loginMethod: _loginMethod,
+  );
+
+  bool get _showPhoneField => AccountContactVisibility.showPhoneField(
+    committedEmail: _committedEmail,
+    committedPhone: _committedPhone,
+    loginMethod: _loginMethod,
+  );
+
+  bool get _hasGoogleLinked =>
+      _googleId != null && _googleId!.trim().isNotEmpty;
+
+  bool get _isEmailVerified =>
+      _emailVerifiedAt != null && _emailVerifiedAt!.trim().isNotEmpty;
+
+  bool get _isPhoneVerified =>
+      _phoneVerifiedAt != null && _phoneVerifiedAt!.trim().isNotEmpty;
+
+  PendingContactVerification? _pendingFor(String type) {
+    for (final item in _pendingVerifications) {
+      if (item.type == type) return item;
+    }
+    return null;
+  }
+
   bool _isSaving = false;
   bool _isSaved = false;
 
@@ -69,6 +142,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
   @override
   void initState() {
     super.initState();
+    _loginMethod = widget.initialLoginMethod ?? 'email';
     _nameCtrl = TextEditingController();
     _emailCtrl = TextEditingController();
     _phoneCtrl = TextEditingController();
@@ -81,16 +155,53 @@ class _ProfileScreenState extends State<ProfileScreen> {
   }
 
   Future<void> _initLocalAndLoad() async {
-    final storedName = await AuthService.getUserName();
-    final storedEmail = await AuthService.getUserEmail();
-    final storedPhone = await AuthService.getUserPhone();
-    final storedAvatar = await AuthService.getAvatarUrl();
-    final cachedAvatarBytes = await AuthService.getLocalAvatarBytes();
+    String? storedName;
+    String? storedEmail;
+    String? storedPhone;
+    String? storedAvatar;
+    String? storedMethod;
+    Uint8List? cachedAvatarBytes;
+    bool isGoogle = _loginMethod == 'google';
+
+    try {
+      storedName = ProfileService.cleanString(await AuthService.getUserName());
+      storedEmail = ProfileService.cleanString(await AuthService.getUserEmail());
+      if (storedEmail != null && !storedEmail.contains('@')) {
+        storedEmail = null;
+      }
+      storedPhone = ProfileService.cleanString(await AuthService.getUserPhone());
+      storedAvatar = await AuthService.getAvatarUrl();
+      cachedAvatarBytes = await AuthService.getLocalAvatarBytes();
+      storedMethod = widget.initialLoginMethod ?? await AuthService.getLoginMethod();
+      isGoogle = await AuthService.isGoogleUser();
+    } catch (_) {}
+
     if (mounted) {
       setState(() {
-        if (storedName != null && storedName.isNotEmpty) _nameCtrl.text = storedName;
-        if (storedEmail != null && storedEmail.isNotEmpty) _emailCtrl.text = storedEmail;
-        if (storedPhone != null && storedPhone.isNotEmpty) _phoneCtrl.text = storedPhone;
+        _isGoogleUser = isGoogle;
+        if (storedMethod != null && storedMethod.isNotEmpty) {
+          _loginMethod = storedMethod;
+        } else if (isGoogle) {
+          _loginMethod = 'google';
+        } else if ((storedEmail == null || storedEmail.isEmpty) &&
+            storedPhone != null &&
+            storedPhone.isNotEmpty) {
+          _loginMethod = 'phone';
+        }
+        if (isGoogle && _activeTab == 'security') {
+          _activeTab = 'profile';
+        }
+        if (storedName != null && storedName.isNotEmpty) {
+          _nameCtrl.text = storedName;
+        }
+        if (storedEmail != null && storedEmail.isNotEmpty) {
+          _committedEmail = storedEmail;
+          _emailCtrl.text = storedEmail;
+        }
+        if (storedPhone != null && storedPhone.isNotEmpty) {
+          _committedPhone = storedPhone;
+          _phoneCtrl.text = storedPhone;
+        }
         if (storedAvatar != null && storedAvatar.isNotEmpty) _avatarUrl = storedAvatar;
         if (cachedAvatarBytes != null && cachedAvatarBytes.isNotEmpty) {
           _cachedAvatarBytes = cachedAvatarBytes;
@@ -102,27 +213,83 @@ class _ProfileScreenState extends State<ProfileScreen> {
 
   Future<void> _loadProfile() async {
     try {
-      final res = await ProfileService.fetchProfile();
+      final res = await (widget.profileLoader?.call() ?? ProfileService.fetchProfile());
       if (!mounted) return;
       if (res.success && res.data != null && res.data is Map) {
         final rootData = res.data as Map;
         final data = (rootData['user'] is Map)
             ? rootData['user'] as Map
             : rootData;
-        final name = data['nama'] ?? data['name'] ?? '';
-        final email = data['email'] ?? '';
-        final phone = data['nomor_telepon'] ?? data['phone'] ?? data['no_hp'] ?? '';
-        final location = data['lokasi'] ?? data['location'] ?? data['alamat'] ?? '';
-        final currency = data['mata_uang'] ?? data['currency'] ?? '';
+        final name = ProfileService.cleanString(data['nama'] ?? data['name']) ?? '';
+        final email = ProfileService.cleanString(data['email']) ?? '';
+        final phone = ProfileService.cleanString(
+              data['nomor_telepon'] ?? data['phone'] ?? data['no_hp'],
+            ) ??
+            '';
+        final location = ProfileService.cleanString(
+              data['lokasi'] ?? data['location'] ?? data['alamat'],
+            ) ??
+            '';
+        final currency = ProfileService.cleanString(
+              data['mata_uang'] ?? data['currency'],
+            ) ??
+            '';
+        final emailVerifiedAt = ProfileService.cleanString(data['email_verified_at']);
+        final phoneVerifiedAt = ProfileService.cleanString(
+          data['nomor_telepon_verified_at'] ?? data['phone_verified_at'],
+        );
+        final googleId = ProfileService.cleanString(
+          data['google_id'] ?? rootData['google_id'],
+        );
+        final pending = ProfileService.parsePendingVerifications(
+          rootData['pending_contact_verifications'] ??
+              data['pending_contact_verifications'] ??
+              rootData['pending'],
+        );
+
         final rawAvatar = rootData['avatar_url'] ?? data['avatar_url'] ?? data['avatar_path'];
         final resolvedAvatar = ProfileService.resolveAvatarUrl(rawAvatar);
+        bool isGoogle = googleId != null && googleId.isNotEmpty;
+        try {
+          isGoogle = await AuthService.syncGoogleUserFromProfile(data, rootData);
+        } catch (_) {}
+
+        String resolvedMethod = _loginMethod;
+        if (isGoogle) {
+          resolvedMethod = 'google';
+        } else if (email.isEmpty && phone.isNotEmpty) {
+          resolvedMethod = 'phone';
+        } else if (email.isNotEmpty) {
+          resolvedMethod = 'email';
+        }
+
+        try {
+          await AuthService.setLoginMethod(resolvedMethod);
+          await AuthService.updateStoredContact(
+            email: email.isNotEmpty ? email : null,
+            phone: phone.isNotEmpty ? phone : null,
+          );
+        } catch (_) {}
+
         final serverHasAvatarField = rootData.containsKey('avatar_url') ||
             data.containsKey('avatar_url') ||
             data.containsKey('avatar_path');
         final serverClearedAvatar = serverHasAvatarField &&
             (resolvedAvatar == null || resolvedAvatar.isEmpty);
 
+        if (!mounted) return;
         setState(() {
+          _profileLoadedFromBackend = true;
+          _isGoogleUser = isGoogle;
+          _loginMethod = resolvedMethod;
+          _googleId = googleId;
+          _emailVerifiedAt = emailVerifiedAt;
+          _phoneVerifiedAt = phoneVerifiedAt;
+          _pendingVerifications = pending;
+
+          if (isGoogle && _activeTab == 'security') {
+            _activeTab = 'profile';
+          }
           if (!_pendingRemoveAvatar && _pendingAvatarBytes == null) {
             if (resolvedAvatar != null && resolvedAvatar.isNotEmpty) {
               _avatarUrl = resolvedAvatar;
@@ -131,26 +298,36 @@ class _ProfileScreenState extends State<ProfileScreen> {
               _cachedAvatarBytes = null;
             }
           }
-          if (name.toString().isNotEmpty) {
-            _nameCtrl.text = name.toString();
+          if (name.isNotEmpty) {
+            _nameCtrl.text = name;
+            DummyData.userName = name;
           }
-          if (email.toString().isNotEmpty) {
-            _emailCtrl.text = email.toString();
+          _committedEmail = email;
+          _emailCtrl.text = email;
+          if (email.isNotEmpty || phone.isNotEmpty) {
+            DummyData.userEmail = email;
           }
-          _phoneCtrl.text = phone.toString();
-          _locationCtrl.text = location.toString();
-          if (currency.toString().isNotEmpty) {
-            _selectedCurrency = currency.toString();
-            preferredCurrency.value = currency.toString();
+          _committedPhone = phone;
+          _phoneCtrl.text = phone;
+          DummyData.userPhone = phone;
+
+          _locationCtrl.text = location;
+          DummyData.userLocation = location;
+
+          if (currency.isNotEmpty) {
+            _selectedCurrency = currency;
+            preferredCurrency.value = currency;
           }
         });
 
-        if (resolvedAvatar != null && resolvedAvatar.isNotEmpty) {
-          AuthService.saveAvatarUrl(resolvedAvatar);
-        } else if (serverClearedAvatar) {
-          AuthService.saveAvatarUrl('');
-          AuthService.clearLocalAvatarBytes();
-        }
+        try {
+          if (resolvedAvatar != null && resolvedAvatar.isNotEmpty) {
+            await AuthService.saveAvatarUrl(resolvedAvatar);
+          } else if (serverClearedAvatar) {
+            await AuthService.saveAvatarUrl('');
+            await AuthService.clearLocalAvatarBytes();
+          }
+        } catch (_) {}
       }
     } catch (_) {}
   }
@@ -348,6 +525,46 @@ class _ProfileScreenState extends State<ProfileScreen> {
   }
 
   Future<void> _saveProfile() async {
+    final nameInput = _nameCtrl.text.trim();
+    final emailInput = _emailCtrl.text.trim();
+    final phoneInput = _phoneCtrl.text.trim();
+    final locationInput = _locationCtrl.text.trim();
+
+    final bool emailChanged =
+        _showEmailField &&
+        emailInput.toLowerCase() != _committedEmail.toLowerCase();
+    final bool phoneChanged =
+        _showPhoneField && phoneInput != _committedPhone;
+
+    if (_showEmailField && _committedEmail.isNotEmpty && emailInput.isEmpty) {
+      setState(() => _emailCtrl.text = _committedEmail);
+      showAppPopup(
+        context,
+        'Connected email cannot be removed. Enter a new email address to replace it.',
+        type: PopupType.warning,
+      );
+      return;
+    }
+
+    if (_showPhoneField && _committedPhone.isNotEmpty && phoneInput.isEmpty) {
+      setState(() => _phoneCtrl.text = _committedPhone);
+      showAppPopup(
+        context,
+        'Connected phone number cannot be removed. Enter a new phone number to replace it.',
+        type: PopupType.warning,
+      );
+      return;
+    }
+
+    if (emailChanged && phoneChanged) {
+      showAppPopup(
+        context,
+        'Please change and verify one contact method at a time (either email or phone number).',
+        type: PopupType.warning,
+      );
+      return;
+    }
+
     setState(() {
       _isSaving = true;
     });
@@ -390,37 +607,70 @@ class _ProfileScreenState extends State<ProfileScreen> {
       });
     }
 
-    bool apiSuccess = false;
+    ApiResponse? res;
     try {
-      final res = await ProfileService.updateProfile(
-        name: _nameCtrl.text.trim(),
-        phone: _phoneCtrl.text.trim(),
-        location: _locationCtrl.text.trim(),
+      final updater = widget.profileUpdater ?? ProfileService.updateProfile;
+      res = await updater(
+        name: nameInput,
+        email: emailChanged ? emailInput : null,
+        phone: phoneChanged ? phoneInput : null,
+        location: locationInput,
         currency: _selectedCurrency,
       );
-      apiSuccess = res.success;
     } catch (_) {
-      apiSuccess = false;
+      res = null;
     }
 
-    if (!apiSuccess) {
-      if (mounted) {
-        setState(() => _isSaving = false);
-        showAppPopup(
-          context,
-          'Failed to save profile. Please try again.',
-          type: PopupType.error,
-        );
+    if (!mounted) return;
+
+    if (res == null || !res.success) {
+      setState(() {
+        _isSaving = false;
+        _emailCtrl.text = _committedEmail;
+        _phoneCtrl.text = _committedPhone;
+      });
+      showAppPopup(
+        context,
+        res?.message ?? 'Failed to save profile. Please try again.',
+        type: PopupType.error,
+      );
+      return;
+    }
+
+    final challenge = ProfileService.parseChallengeResponse(
+      res,
+      fallbackType: emailChanged ? 'email' : (phoneChanged ? 'phone' : null),
+    );
+
+    if (challenge != null) {
+      setState(() {
+        _isSaving = false;
+        _emailCtrl.text = _committedEmail;
+        _phoneCtrl.text = _committedPhone;
+        DummyData.userName =
+            nameInput.isEmpty ? DummyData.userName : nameInput;
+        if (_committedEmail.isNotEmpty) {
+          DummyData.userEmail = _committedEmail;
+        }
+        DummyData.userPhone = _committedPhone;
+        DummyData.userLocation = locationInput;
+        DummyData.userAvatarFile = _profileImage;
+      });
+      if (_selectedCurrency != preferredCurrency.value) {
+        preferredCurrency.value = _selectedCurrency;
       }
+      await _openContactOtpScreen(challenge);
       return;
     }
 
     // Update local state hanya setelah backend berhasil
     setState(() {
-      DummyData.userName = _nameCtrl.text.trim().isEmpty ? DummyData.userName : _nameCtrl.text.trim();
-      DummyData.userEmail = _emailCtrl.text.trim().isEmpty ? DummyData.userEmail : _emailCtrl.text.trim();
-      DummyData.userPhone = _phoneCtrl.text.trim();
-      DummyData.userLocation = _locationCtrl.text.trim();
+      DummyData.userName = nameInput.isEmpty ? DummyData.userName : nameInput;
+      if (_committedEmail.isNotEmpty) {
+        DummyData.userEmail = _committedEmail;
+      }
+      DummyData.userPhone = _committedPhone;
+      DummyData.userLocation = locationInput;
       DummyData.userAvatarFile = _profileImage;
     });
 
@@ -438,6 +688,179 @@ class _ProfileScreenState extends State<ProfileScreen> {
       await Future.delayed(const Duration(milliseconds: 1500));
       if (mounted) {
         setState(() => _isSaved = false);
+      }
+    }
+  }
+
+  Future<void> _openContactOtpScreen(
+    ContactVerificationChallenge challenge,
+  ) async {
+    final result = await Navigator.of(context).push<ContactVerifyResult>(
+      MaterialPageRoute<ContactVerifyResult>(
+        builder: (_) => ContactOtpVerificationScreen(
+          type: challenge.type,
+          destinationMasked: challenge.destinationMasked,
+          expiresInMinutes: challenge.expiresInMinutes,
+          initialInfoMessage:
+              challenge.message.isNotEmpty ? challenge.message : null,
+          onVerify: widget.contactOtpVerifier,
+          onResend: widget.contactOtpResender,
+        ),
+      ),
+    );
+    if (!mounted) return;
+
+    if (result != null && result.verified) {
+      await _applyVerifiedContactResult(result);
+      if (!mounted) return;
+      showAppPopup(
+        context,
+        result.message.isNotEmpty
+            ? result.message
+            : 'Your new contact has been verified and saved.',
+        type: PopupType.success,
+      );
+      return;
+    }
+
+    setState(() {
+      _emailCtrl.text = _committedEmail;
+      _phoneCtrl.text = _committedPhone;
+    });
+    await _loadProfile();
+    if (!mounted) return;
+    showAppPopup(
+      context,
+      'Verification was canceled. Your existing contact remains unchanged.',
+      type: PopupType.info,
+    );
+  }
+
+  Future<void> _applyVerifiedContactResult(ContactVerifyResult result) async {
+    final newEmail = result.email;
+    final newPhone = result.phone;
+    try {
+      await AuthService.updateStoredContact(
+        email: newEmail,
+        phone: newPhone,
+      );
+    } catch (_) {}
+
+    if (!mounted) return;
+    setState(() {
+      if (newEmail != null && newEmail.isNotEmpty) {
+        _committedEmail = newEmail;
+        _emailCtrl.text = newEmail;
+        DummyData.userEmail = newEmail;
+      }
+      if (result.emailVerifiedAt != null) {
+        _emailVerifiedAt = result.emailVerifiedAt;
+      }
+      if (newPhone != null && newPhone.isNotEmpty) {
+        _committedPhone = newPhone;
+        _phoneCtrl.text = newPhone;
+        DummyData.userPhone = newPhone;
+      }
+      if (result.phoneVerifiedAt != null) {
+        _phoneVerifiedAt = result.phoneVerifiedAt;
+      }
+      _pendingVerifications = _pendingVerifications
+          .where((item) => item.type != result.type)
+          .toList();
+    });
+
+    await _loadProfile();
+  }
+
+  Future<void> _requestOtpForExistingContact(String type) async {
+    if (_requestingOtpType != null || _isSaving) return;
+    setState(() => _requestingOtpType = type);
+    try {
+      final requester =
+          widget.contactVerificationRequester ??
+          ProfileService.requestContactVerification;
+      final res = await requester(type: type);
+      if (!mounted) return;
+      final challenge = ProfileService.parseChallengeResponse(
+        res,
+        fallbackType: type,
+      );
+      if (challenge != null) {
+        setState(() => _requestingOtpType = null);
+        await _openContactOtpScreen(challenge);
+        return;
+      }
+      if (res.success) {
+        await _loadProfile();
+        if (!mounted) return;
+        showAppPopup(
+          context,
+          res.message ?? 'Your contact is already verified.',
+          type: PopupType.success,
+        );
+      } else {
+        showAppPopup(
+          context,
+          res.message ?? 'Failed to request verification code.',
+          type: PopupType.error,
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        showAppPopup(
+          context,
+          'Connection error: ${e.toString()}',
+          type: PopupType.error,
+        );
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _requestingOtpType = null);
+      }
+    }
+  }
+
+  Future<void> _handleLinkGoogle() async {
+    if (_isLinkingGoogle || _isSaving) return;
+    setState(() => _isLinkingGoogle = true);
+    try {
+      final linker = widget.googleLinker ?? AuthService.linkGoogleAccount;
+      final result = await linker();
+      if (!mounted) return;
+      if (result.canceled) return;
+      if (result.success) {
+        if (result.googleId != null && result.googleId!.isNotEmpty) {
+          setState(() {
+            _googleId = result.googleId;
+            _isGoogleUser = true;
+            _loginMethod = 'google';
+          });
+        }
+        await _loadProfile();
+        if (!mounted) return;
+        showAppPopup(
+          context,
+          result.message ?? 'Google account linked successfully.',
+          type: PopupType.success,
+        );
+      } else {
+        showAppPopup(
+          context,
+          result.message ?? 'Failed to link Google account.',
+          type: PopupType.error,
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        showAppPopup(
+          context,
+          'Failed to link Google account: ${e.toString()}',
+          type: PopupType.error,
+        );
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _isLinkingGoogle = false);
       }
     }
   }
@@ -518,6 +941,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
   }
 
   Future<void> _updatePassword() async {
+    if (_isGoogleUser) return;
     final cur = _currentPassCtrl.text;
     final np = _newPassCtrl.text;
     final cp = _confirmPassCtrl.text;
@@ -530,10 +954,11 @@ class _ProfileScreenState extends State<ProfileScreen> {
       );
       return;
     }
-    if (np.length < 8) {
+    final passwordError = AuthService.validatePasswordStrength(np);
+    if (passwordError != null) {
       showAppPopup(
         context,
-        'New password must be at least 8 characters.',
+        passwordError,
         type: PopupType.warning,
       );
       return;
@@ -623,9 +1048,11 @@ class _ProfileScreenState extends State<ProfileScreen> {
             ),
           ),
           const SizedBox(height: 4),
-          const Text(
-            'Manage your profile, security, and finance preferences.',
-            style: TextStyle(fontSize: 14, color: AppColors.muted),
+          Text(
+            _isGoogleUser
+                ? 'Manage your profile and finance preferences.'
+                : 'Manage your profile, security, and finance preferences.',
+            style: const TextStyle(fontSize: 14, color: AppColors.muted),
           ),
           const SizedBox(height: 18),
 
@@ -641,13 +1068,14 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   isSelected: _activeTab == 'profile',
                   onTap: () => setState(() => _activeTab = 'profile'),
                 ),
-                _navItem(
-                  tabKey: 'security',
-                  icon: Icons.shield_outlined,
-                  label: 'Security',
-                  isSelected: _activeTab == 'security',
-                  onTap: () => setState(() => _activeTab = 'security'),
-                ),
+                if (!_isGoogleUser)
+                  _navItem(
+                    tabKey: 'security',
+                    icon: Icons.shield_outlined,
+                    label: 'Security',
+                    isSelected: _activeTab == 'security',
+                    onTap: () => setState(() => _activeTab = 'security'),
+                  ),
                 _navItem(
                   tabKey: 'preferences',
                   icon: Icons.settings_outlined,
@@ -692,7 +1120,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
           // ─── Active Tab Content ───
           if (_activeTab == 'profile') ...[
             _buildProfileSection(),
-          ] else if (_activeTab == 'security') ...[
+          ] else if (_activeTab == 'security' && !_isGoogleUser) ...[
             _buildSecuritySection(),
           ] else if (_activeTab == 'preferences') ...[
             _buildFinancePreferencesSection(),
@@ -930,14 +1358,54 @@ class _ProfileScreenState extends State<ProfileScreen> {
           const SizedBox(height: 8),
           _inputField(_nameCtrl, 'Full name', onChanged: (_) => setState(() {})),
           const SizedBox(height: 16),
-          _formLabel('Email address'),
-          const SizedBox(height: 8),
-          _inputField(_emailCtrl, 'Email address', keyboardType: TextInputType.emailAddress),
-          const SizedBox(height: 16),
-          _formLabel('Phone number'),
-          const SizedBox(height: 8),
-          _inputField(_phoneCtrl, 'Phone Number', keyboardType: TextInputType.phone),
-          const SizedBox(height: 16),
+          if (_showEmailField) ...[
+            ContactVerificationField(
+              type: 'email',
+              label: 'Email address',
+              hint: 'Email address',
+              controller: _emailCtrl,
+              keyboardType: TextInputType.emailAddress,
+              committedValue: _committedEmail,
+              statusLoaded: _profileLoadedFromBackend,
+              isVerified: _isEmailVerified,
+              pending: _pendingFor('email'),
+              isBusy: _requestingOtpType == 'email',
+              onChanged: (_) => setState(() {}),
+              onRequestVerification: () =>
+                  _requestOtpForExistingContact('email'),
+              onOpenPendingOtp: () {
+                final pending = _pendingFor('email');
+                if (pending != null) {
+                  _openContactOtpScreen(pending.toChallenge());
+                }
+              },
+            ),
+            const SizedBox(height: 16),
+          ],
+          if (_showPhoneField) ...[
+            ContactVerificationField(
+              type: 'phone',
+              label: 'Phone number',
+              hint: 'Phone Number',
+              controller: _phoneCtrl,
+              keyboardType: TextInputType.phone,
+              committedValue: _committedPhone,
+              statusLoaded: _profileLoadedFromBackend,
+              isVerified: _isPhoneVerified,
+              pending: _pendingFor('phone'),
+              isBusy: _requestingOtpType == 'phone',
+              onChanged: (_) => setState(() {}),
+              onRequestVerification: () =>
+                  _requestOtpForExistingContact('phone'),
+              onOpenPendingOtp: () {
+                final pending = _pendingFor('phone');
+                if (pending != null) {
+                  _openContactOtpScreen(pending.toChallenge());
+                }
+              },
+            ),
+            const SizedBox(height: 16),
+          ],
           _formLabel('Location'),
           const SizedBox(height: 8),
           _inputField(_locationCtrl, 'Location'),
@@ -978,6 +1446,15 @@ class _ProfileScreenState extends State<ProfileScreen> {
                       ],
                     ),
             ),
+          ),
+          const SizedBox(height: 20),
+          const Divider(color: Color(0xFFF3F4F6), height: 1),
+          const SizedBox(height: 20),
+          GoogleOAuthLinkCard(
+            statusLoaded: _profileLoadedFromBackend,
+            hasGoogleLinked: _hasGoogleLinked,
+            isLinking: _isLinkingGoogle,
+            onLinkGoogle: _handleLinkGoogle,
           ),
         ],
       ),
@@ -1075,6 +1552,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
 
   // ─── Tab 2: Security Section ───
   Widget _buildSecuritySection() {
+    if (_isGoogleUser) {
+      return const SizedBox.shrink();
+    }
     return AppCard(
       padding: const EdgeInsets.all(20),
       child: Column(

@@ -5,6 +5,116 @@ import 'api_config.dart';
 import 'api_service.dart';
 import 'auth_service.dart';
 
+/// Represents a pending contact verification returned by `/api/account`
+/// or `/api/account/contact-verifications`.
+class PendingContactVerification {
+  final String type;
+  final String destinationMasked;
+  final DateTime? expiresAt;
+
+  const PendingContactVerification({
+    required this.type,
+    required this.destinationMasked,
+    this.expiresAt,
+  });
+
+  bool get isEmail => type == 'email';
+  bool get isPhone => type == 'phone';
+
+  ContactVerificationChallenge toChallenge() {
+    final minutes = expiresAt != null
+        ? expiresAt!.difference(DateTime.now()).inMinutes.clamp(1, 60)
+        : 10;
+    return ContactVerificationChallenge(
+      type: type,
+      destinationMasked: destinationMasked,
+      expiresInMinutes: minutes,
+      expiresAt: expiresAt,
+    );
+  }
+
+  factory PendingContactVerification.fromJson(Map<String, dynamic> json) {
+    final rawType = (json['type'] ?? '').toString().trim().toLowerCase();
+    final rawDest =
+        (json['destination_masked'] ?? json['destination'] ?? '').toString().trim();
+    final rawExpires = ProfileService.cleanString(json['expires_at']);
+    return PendingContactVerification(
+      type: rawType,
+      destinationMasked: rawDest,
+      expiresAt: rawExpires != null ? DateTime.tryParse(rawExpires) : null,
+    );
+  }
+}
+
+/// Represents a `202 verification_required` challenge returned after
+/// updating a contact or requesting/resending contact OTP.
+class ContactVerificationChallenge {
+  final String type;
+  final String destinationMasked;
+  final int expiresInMinutes;
+  final DateTime? expiresAt;
+  final String message;
+
+  const ContactVerificationChallenge({
+    required this.type,
+    required this.destinationMasked,
+    required this.expiresInMinutes,
+    this.expiresAt,
+    this.message = '',
+  });
+
+  bool get isEmail => type == 'email';
+  bool get isPhone => type == 'phone';
+}
+
+/// Result returned when `POST /api/account/contact-verifications/verify` succeeds (`200`).
+class ContactVerifyResult {
+  final bool verified;
+  final String type;
+  final String? email;
+  final String? emailVerifiedAt;
+  final String? phone;
+  final String? phoneVerifiedAt;
+  final String message;
+
+  const ContactVerifyResult({
+    required this.verified,
+    required this.type,
+    this.email,
+    this.emailVerifiedAt,
+    this.phone,
+    this.phoneVerifiedAt,
+    this.message = '',
+  });
+
+  factory ContactVerifyResult.fromResponse(
+    ApiResponse res, {
+    required String fallbackType,
+  }) {
+    final data = res.data is Map
+        ? Map<String, dynamic>.from(res.data as Map)
+        : const <String, dynamic>{};
+    final contact = data['contact'] is Map
+        ? Map<String, dynamic>.from(data['contact'] as Map)
+        : const <String, dynamic>{};
+    final rawType =
+        (data['type'] ?? fallbackType).toString().trim().toLowerCase();
+    return ContactVerifyResult(
+      verified: res.success,
+      type: rawType,
+      email: ProfileService.cleanString(contact['email']),
+      emailVerifiedAt: ProfileService.cleanString(contact['email_verified_at']),
+      phone: ProfileService.cleanString(
+        contact['nomor_telepon'] ?? contact['phone'],
+      ),
+      phoneVerifiedAt: ProfileService.cleanString(
+        contact['nomor_telepon_verified_at'] ?? contact['phone_verified_at'],
+      ),
+      message: res.message ?? '',
+    );
+  }
+}
+
 /// Service untuk pengelolaan profil user melalui RESTful API backend Laravel
 class ProfileService {
   ProfileService._();
@@ -73,6 +183,135 @@ class ProfileService {
       'email': ?email,
     };
     return await ApiService.patch(ApiConfig.accountEndpoint, body: body);
+  }
+
+  /// Normalizes optional JSON fields, treating empty strings or literal `"null"` as `null`.
+  static String? cleanString(dynamic value) {
+    if (value == null) return null;
+    final text = value.toString().trim();
+    if (text.isEmpty || text.toLowerCase() == 'null') return null;
+    return text;
+  }
+
+  /// Parses `pending_contact_verifications` / `pending` arrays returned by backend.
+  static List<PendingContactVerification> parsePendingVerifications(
+    dynamic rawList,
+  ) {
+    if (rawList is! List) return const <PendingContactVerification>[];
+    final items = <PendingContactVerification>[];
+    for (final entry in rawList) {
+      if (entry is Map) {
+        final parsed = PendingContactVerification.fromJson(
+          Map<String, dynamic>.from(entry),
+        );
+        if (parsed.type.isNotEmpty) {
+          items.add(parsed);
+        }
+      }
+    }
+    return items;
+  }
+
+  /// Extracts a [ContactVerificationChallenge] when backend responds `202`
+  /// (`status: "verification_required"`). Returns `null` for normal saves.
+  static ContactVerificationChallenge? parseChallengeResponse(
+    ApiResponse res, {
+    String? fallbackType,
+  }) {
+    final data = res.data is Map
+        ? Map<String, dynamic>.from(res.data as Map)
+        : const <String, dynamic>{};
+    final status = cleanString(data['status'])?.toLowerCase();
+    if (res.statusCode != 202 && status != 'verification_required') {
+      return null;
+    }
+
+    final type = (cleanString(data['type']) ?? fallbackType ?? '')
+        .toLowerCase();
+    if (type.isEmpty) return null;
+
+    final destinationMasked =
+        cleanString(data['destination_masked'] ?? data['destination']) ?? '';
+    final rawExpiresAt = cleanString(data['expires_at']);
+    final expiresAt =
+        rawExpiresAt != null ? DateTime.tryParse(rawExpiresAt) : null;
+
+    int expiresInMinutes = 10;
+    final rawMinutes = data['expires_in_minutes'];
+    if (rawMinutes is int && rawMinutes > 0) {
+      expiresInMinutes = rawMinutes;
+    } else if (rawMinutes != null) {
+      final parsed = int.tryParse(rawMinutes.toString());
+      if (parsed != null && parsed > 0) {
+        expiresInMinutes = parsed;
+      }
+    } else if (expiresAt != null) {
+      final diff = expiresAt.difference(DateTime.now()).inMinutes;
+      expiresInMinutes = diff.clamp(1, 60);
+    }
+
+    return ContactVerificationChallenge(
+      type: type,
+      destinationMasked: destinationMasked,
+      expiresInMinutes: expiresInMinutes,
+      expiresAt: expiresAt,
+      message: res.message ?? '',
+    );
+  }
+
+  /// Fetches currently active pending contact verifications (`GET /api/account/contact-verifications`).
+  static Future<List<PendingContactVerification>>
+      fetchPendingContactVerifications() async {
+    final res = await ApiService.get(
+      ApiConfig.accountContactVerificationsEndpoint,
+    );
+    if (!res.success || res.data is! Map) {
+      return const <PendingContactVerification>[];
+    }
+    final data = Map<String, dynamic>.from(res.data as Map);
+    return parsePendingVerifications(
+      data['pending'] ?? data['pending_contact_verifications'],
+    );
+  }
+
+  /// Requests or restarts a 6-digit contact verification OTP (`POST /api/account/contact-verifications`).
+  static Future<ApiResponse> requestContactVerification({
+    required String type,
+    String? value,
+  }) async {
+    final cleanedValue = cleanString(value);
+    final body = <String, dynamic>{
+      'type': type.trim().toLowerCase(),
+      'value': ?cleanedValue,
+    };
+    return await ApiService.post(
+      ApiConfig.accountContactVerificationsEndpoint,
+      body: body,
+    );
+  }
+
+  /// Resends a 6-digit OTP for a pending contact verification (`POST /api/account/contact-verifications/resend`).
+  static Future<ApiResponse> resendContactVerification({
+    required String type,
+  }) async {
+    return await ApiService.post(
+      ApiConfig.accountContactVerificationsResendEndpoint,
+      body: {'type': type.trim().toLowerCase()},
+    );
+  }
+
+  /// Verifies the 6-digit OTP and commits the new verified contact on backend (`POST /api/account/contact-verifications/verify`).
+  static Future<ApiResponse> verifyContactVerification({
+    required String type,
+    required String code,
+  }) async {
+    return await ApiService.post(
+      ApiConfig.accountContactVerificationsVerifyEndpoint,
+      body: {
+        'type': type.trim().toLowerCase(),
+        'code': code.trim(),
+      },
+    );
   }
 
   /// Upload foto avatar pengguna (`POST /api/account/avatar`) multipart/form-data

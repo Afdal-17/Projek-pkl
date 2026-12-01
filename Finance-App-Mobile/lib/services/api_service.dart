@@ -159,13 +159,24 @@ class ApiService {
     if (text.contains('Kode OTP telah kedaluwarsa') || text.contains('Kode OTP kedaluwarsa')) {
       return 'OTP code has expired. Please request a new code.';
     }
-    if (text.contains('Kode OTP tidak valid') || text.contains('Kode verifikasi tidak valid')) {
-      return 'Invalid OTP verification code.';
+    if (text.contains('Kode OTP tidak valid') ||
+        text.contains('Kode verifikasi tidak valid') ||
+        text.contains('Kode OTP salah') ||
+        text.contains('Kode reset tidak valid')) {
+      return 'Invalid or expired OTP code.';
     }
     if (text.contains('Terlalu banyak percobaan')) {
       return 'Too many attempts. Please try again later.';
     }
-    if (text.contains('Gagal mengirim kode OTP email')) {
+    if (text.contains('terdaftar menggunakan Google') ||
+        (text.contains('akun Google') && text.contains('masuk')) ||
+        text.contains('login dengan Google') ||
+        text.contains('gunakan Google')) {
+      return 'This account uses Google Sign-In. Please continue with Google instead.';
+    }
+    if (text.contains('Gagal mengirim kode OTP email') ||
+        text.contains('Gagal mengirim email') ||
+        text.contains('Kode reset password gagal dikirim')) {
       return 'Failed to send email OTP code. Please try again later.';
     }
     if (text.contains('Gagal mengirim kode OTP WhatsApp')) {
@@ -257,6 +268,72 @@ class ApiService {
     }
     if (text.contains('Logout berhasil')) {
       return 'Logout successful.';
+    }
+    if (text.contains('Kode verifikasi telah dikirim. Kontak lama tetap aktif')) {
+      return 'Verification code sent. Your existing contact stays active until verified.';
+    }
+    if (text.contains('Kode verifikasi gagal dikirim. Kontak akun belum diubah')) {
+      return 'Failed to send verification code. Account contact has not been changed.';
+    }
+    if (text.contains('Kode verifikasi gagal dikirim')) {
+      return 'Failed to send verification code. Please try again later.';
+    }
+    if (text.contains('Kode verifikasi telah dikirim')) {
+      return 'Verification code sent.';
+    }
+    if (text.contains('Kontak ini sudah terverifikasi')) {
+      return 'This contact is already verified.';
+    }
+    if (text.contains('Kontak berhasil diverifikasi')) {
+      return 'Contact verified successfully.';
+    }
+    if (text.contains('Ubah dan verifikasi satu metode kontak terlebih dahulu')) {
+      return 'Please change and verify one contact method before changing another.';
+    }
+    if (text.contains('Metode kontak yang terhubung tidak dapat dihapus')) {
+      return 'Linked contact method cannot be removed. Verify a replacement contact first.';
+    }
+    if (text.contains('Kontak ini sudah digunakan oleh akun lain')) {
+      return 'This contact is already in use by another account.';
+    }
+    if (text.contains('Identitas atau email Google ini sudah digunakan oleh akun lain')) {
+      return 'This Google account or email is already linked to another account.';
+    }
+    if (text.contains('Tidak ada kode verifikasi yang menunggu')) {
+      return 'No pending verification code found. Please request a new code.';
+    }
+    if (text.contains('Tidak ada verifikasi kontak yang menunggu')) {
+      return 'No pending contact verification found for this method.';
+    }
+    if (text.contains('Kode verifikasi telah kedaluwarsa')) {
+      return 'Verification code has expired. Please request a new code.';
+    }
+    if (text.contains('Batas percobaan habis')) {
+      return 'Maximum attempts reached. Please request a new code.';
+    }
+    if (text.contains('Kode verifikasi salah')) {
+      return 'Invalid verification code.';
+    }
+    if (text.contains('Terlalu banyak permintaan kode verifikasi')) {
+      return 'Too many verification code requests. Please try again later.';
+    }
+    if (text.contains('Akun Google berhasil ditautkan')) {
+      return 'Google account linked successfully.';
+    }
+    if (text.contains('Akun Google berhasil diganti')) {
+      return 'Google account updated successfully.';
+    }
+    if (text.contains('Akun Google sudah tertaut')) {
+      return 'Google account is already linked.';
+    }
+    if (text.contains('Penautan Google gagal diproses')) {
+      return 'Failed to process Google account linking.';
+    }
+    if (text.contains('Masukkan alamat email yang valid')) {
+      return 'Please enter a valid email address.';
+    }
+    if (text.contains('Masukkan nomor telepon yang valid')) {
+      return 'Please enter a valid phone number.';
     }
     if (text.contains('Kata sandi salah') || text.contains('password salah')) {
       return 'Incorrect password.';
