@@ -4,7 +4,9 @@ namespace App\Http\Controllers;
 
 use App\Http\Requests\ProfileUpdateRequest;
 use App\Models\Transfer;
+use App\Services\AccountContactVerificationService;
 use App\Services\CurrencyService;
+use App\Services\OtpDeliveryException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -22,31 +24,61 @@ class ProfileController extends Controller
 
         return view('admin.profile', [
             'user' => $user,
-            'avatarUrl' => $this->avatarUrl($user->avatar_path),
+            'avatarUrl' => $user->avatar_url,
         ]);
     }
 
-    public function frontendEdit(Request $request): View|JsonResponse
+    public function frontendEdit(Request $request, AccountContactVerificationService $contactVerification): View|JsonResponse
     {
         $user = $request->user();
 
         if ($request->expectsJson()) {
             return response()->json([
                 'user' => $user,
-                'avatar_url' => $this->avatarUrl($user->avatar_path),
+                'avatar_url' => $user->avatar_url,
+                'pending_contact_verifications' => $contactVerification->pending($user),
             ]);
         }
 
         return view('account', [
             'user' => $user,
-            'avatarUrl' => $this->avatarUrl($user->avatar_path),
+            'avatarUrl' => $user->avatar_url,
+            'pendingContactVerifications' => $contactVerification->pending($user),
         ]);
     }
 
-    public function frontendUpdate(ProfileUpdateRequest $request, CurrencyService $currencyService): RedirectResponse|JsonResponse
-    {
+    public function frontendUpdate(
+        ProfileUpdateRequest $request,
+        CurrencyService $currencyService,
+        AccountContactVerificationService $contactVerification,
+    ): RedirectResponse|JsonResponse {
         $user = $request->user();
         $validated = $request->validated();
+        $contactTarget = $contactVerification->contactNeedingVerification($user, $validated);
+        $verification = null;
+
+        if ($contactTarget) {
+            try {
+                $verification = $contactVerification->request(
+                    $user,
+                    $contactTarget['type'],
+                    $contactTarget['value'],
+                );
+            } catch (OtpDeliveryException $e) {
+                report($e);
+
+                if ($request->expectsJson()) {
+                    return response()->json([
+                        'message' => 'Kode verifikasi gagal dikirim. Kontak akun belum diubah.',
+                    ], 503);
+                }
+
+                return back()->withErrors([
+                    'contact' => 'Kode verifikasi gagal dikirim. Kontak akun belum diubah.',
+                ]);
+            }
+        }
+
         $newCurrency = $validated['mata_uang'] ?? null;
 
         // Mata uang hanya preferensi tampilan; nilai keuangan tetap tersimpan dalam USD (base)
@@ -54,8 +86,22 @@ class ProfileController extends Controller
             $currencyService->setUserCurrency($user, $newCurrency);
         }
 
-        unset($validated['mata_uang']);
+        unset($validated['mata_uang'], $validated['email'], $validated['nomor_telepon']);
         $user->fill($validated)->save();
+
+        if ($verification) {
+            if ($request->expectsJson()) {
+                return response()->json([
+                    'message' => 'Kode verifikasi telah dikirim. Kontak lama tetap aktif sampai kode benar.',
+                    ...$verification,
+                    'currency' => $user->mata_uang,
+                ], 202);
+            }
+
+            return Redirect::route('account')
+                ->with('status', 'contact-verification-required')
+                ->with('contact_verification', $verification);
+        }
 
         if ($request->expectsJson()) {
             return response()->json([
@@ -101,7 +147,7 @@ class ProfileController extends Controller
 
         $user->update(['avatar_path' => $path]);
 
-        return response()->json(['avatar_url' => asset('storage/'.$path)]);
+        return response()->json(['avatar_url' => $user->avatar_url]);
     }
 
     public function deleteAvatar(Request $request): JsonResponse
@@ -114,19 +160,6 @@ class ProfileController extends Controller
         }
 
         return response()->json([], 204);
-    }
-
-    private function avatarUrl(?string $avatarPath): ?string
-    {
-        if ($avatarPath === null || $avatarPath === '') {
-            return null;
-        }
-
-        if (filter_var($avatarPath, FILTER_VALIDATE_URL)) {
-            return parse_url($avatarPath, PHP_URL_SCHEME) === 'https' ? $avatarPath : null;
-        }
-
-        return asset('storage/'.$avatarPath);
     }
 
     /**
@@ -142,11 +175,39 @@ class ProfileController extends Controller
     /**
      * Update the user's profile information.
      */
-    public function update(ProfileUpdateRequest $request): RedirectResponse
-    {
-        $request->user()->fill($request->validated());
+    public function update(
+        ProfileUpdateRequest $request,
+        AccountContactVerificationService $contactVerification,
+    ): RedirectResponse {
+        $user = $request->user();
+        $validated = $request->validated();
+        $contactTarget = $contactVerification->contactNeedingVerification($user, $validated);
 
-        $request->user()->save();
+        if ($contactTarget) {
+            try {
+                $verification = $contactVerification->request(
+                    $user,
+                    $contactTarget['type'],
+                    $contactTarget['value'],
+                );
+            } catch (OtpDeliveryException $e) {
+                report($e);
+
+                return back()->withErrors([
+                    'contact' => 'Kode verifikasi gagal dikirim. Kontak akun belum diubah.',
+                ]);
+            }
+
+            unset($validated['email'], $validated['nomor_telepon']);
+            $user->fill($validated)->save();
+
+            return Redirect::route('account')
+                ->with('status', 'contact-verification-required')
+                ->with('contact_verification', $verification);
+        }
+
+        unset($validated['email'], $validated['nomor_telepon']);
+        $user->fill($validated)->save();
 
         return Redirect::route('profile.edit')->with('status', 'profile-updated');
     }

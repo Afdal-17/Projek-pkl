@@ -7,6 +7,8 @@ use App\Models\Dompet;
 use App\Models\Transfer;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Mail;
+use Laravel\Sanctum\Sanctum;
 use Tests\TestCase;
 
 class AdminTest extends TestCase
@@ -23,6 +25,79 @@ class AdminTest extends TestCase
             ->assertViewHas('summary', fn (array $summary) => $summary['total_user'] === 1
                 && $summary['total_transaksi'] === 0
                 && $summary['user_online'] === 0);
+    }
+
+    public function test_phone_verified_users_appear_in_admin_lists_and_can_be_found_by_phone(): void
+    {
+        $admin = $this->user('admin-phone-list@example.com', 'admin');
+        for ($i = 0; $i < 15; $i++) {
+            User::forceCreate([
+                'nama' => sprintf('A Filler User %02d', $i),
+                'email' => sprintf('filler-%02d@example.com', $i),
+                'password' => bcrypt('password'),
+                'role' => 'user',
+                'status' => true,
+                'email_verified_at' => now(),
+            ]);
+        }
+
+        $phoneUser = User::forceCreate([
+            'nama' => 'Z Verified Phone User',
+            'email' => null,
+            'nomor_telepon' => '081234567890',
+            'password' => bcrypt('password'),
+            'role' => 'user',
+            'status' => true,
+            'email_verified_at' => null,
+            'otp_verified_at' => now(),
+            'avatar_path' => 'avatars/custom-photo.jpg',
+        ]);
+        User::forceCreate([
+            'nama' => 'Pending Phone User',
+            'email' => null,
+            'nomor_telepon' => '082233344455',
+            'password' => bcrypt('password'),
+            'role' => 'user',
+            'status' => false,
+            'email_verified_at' => null,
+            'otp_verified_at' => null,
+        ]);
+
+        $this->actingAs($admin)
+            ->get(route('admin.users', ['q' => '081234567890']))
+            ->assertOk()
+            ->assertSee('Verified Phone User')
+            ->assertSee('081234567890')
+            ->assertSee('custom-photo.jpg')
+            ->assertDontSee('Pending Phone User');
+
+        $this->actingAs($admin)
+            ->get('/admin/verify-users')
+            ->assertOk()
+            ->assertSee('Pending Phone User')
+            ->assertSee('082233344455')
+            ->assertDontSee('Verified Phone User');
+
+        $this->actingAs($admin)
+            ->getJson('/api/admin/users?q=081234567890')
+            ->assertOk()
+            ->assertJsonPath('data.0.id_user', $phoneUser->id_user)
+            ->assertJsonPath('data.0.nomor_telepon', '081234567890');
+    }
+
+    public function test_admin_user_avatar_url_supports_external_google_photo_urls(): void
+    {
+        $user = User::forceCreate([
+            'nama' => 'Google Photo User',
+            'email' => 'google-photo@example.com',
+            'password' => bcrypt('password'),
+            'role' => 'user',
+            'status' => true,
+            'email_verified_at' => now(),
+            'avatar_path' => 'https://images.example.test/avatar.jpg',
+        ]);
+
+        $this->assertSame('https://images.example.test/avatar.jpg', $user->avatar_url);
     }
 
     public function test_admin_can_disable_and_reactivate_a_user(): void
@@ -230,6 +305,29 @@ class AdminTest extends TestCase
 
         // User should be deleted
         $this->assertDatabaseMissing('user', ['id_user' => $user->id_user]);
+    }
+
+    public function test_admin_email_edit_requires_user_verification_before_replacing_current_email(): void
+    {
+        Mail::fake();
+        $admin = $this->user('admin-contact@example.com', 'admin');
+        $user = $this->user('user-contact@example.com', 'user');
+        Sanctum::actingAs($admin);
+
+        $this->patchJson('/api/admin/users/'.$user->id_user, [
+            'name' => 'Updated Name',
+            'email' => 'new-contact@example.com',
+        ])->assertStatus(202)
+            ->assertJsonPath('status', 'verification_required')
+            ->assertJsonPath('email', 'user-contact@example.com');
+
+        $this->assertSame('Updated Name', $user->fresh()->nama);
+        $this->assertSame('user-contact@example.com', $user->fresh()->email);
+        $this->assertDatabaseHas('user_contact_verifications', [
+            'id_user' => $user->id_user,
+            'type' => 'email',
+            'value' => 'new-contact@example.com',
+        ]);
     }
 
     private function user(string $email, string $role): User

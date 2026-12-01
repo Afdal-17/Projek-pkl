@@ -35,8 +35,6 @@ class ProfileTest extends TestCase
 
         $this->actingAs($user)->patch(route('account.update'), [
             'name' => 'Updated Account User',
-            'email' => 'updated-account@example.com',
-            'phone' => '+628123456789',
             'location' => 'Bandung',
             'currency' => 'USD',
         ])->assertRedirect(route('account'));
@@ -44,8 +42,8 @@ class ProfileTest extends TestCase
         $this->assertDatabaseHas('user', [
             'id_user' => $user->id_user,
             'nama' => 'Updated Account User',
-            'email' => 'updated-account@example.com',
-            'nomor_telepon' => '+628123456789',
+            'email' => $user->email,
+            'nomor_telepon' => null,
             'lokasi' => 'Bandung',
             'mata_uang' => 'USD',
         ]);
@@ -99,6 +97,7 @@ class ProfileTest extends TestCase
 
     public function test_profile_information_can_be_updated(): void
     {
+        \Illuminate\Support\Facades\Mail::fake();
         $user = User::factory()->create();
 
         $response = $this
@@ -110,12 +109,17 @@ class ProfileTest extends TestCase
 
         $response
             ->assertSessionHasNoErrors()
-            ->assertRedirect('/profile');
+            ->assertRedirect(route('account'));
 
         $user->refresh();
 
         $this->assertSame('Test User', $user->name);
-        $this->assertSame('test@example.com', $user->email);
+        $this->assertNotSame('test@example.com', $user->email);
+        $this->assertDatabaseHas('user_contact_verifications', [
+            'id_user' => $user->id_user,
+            'type' => 'email',
+            'value' => 'test@example.com',
+        ]);
     }
 
     public function test_email_verification_status_is_unchanged_when_the_email_address_is_unchanged(): void

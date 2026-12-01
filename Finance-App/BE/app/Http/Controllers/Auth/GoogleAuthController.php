@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Auth;
 
 use App\Http\Controllers\Controller;
 use App\Models\User;
+use App\Services\AccountContactVerificationService;
 use App\Services\GoogleIdTokenVerifier;
 use App\Services\OtpDeliveryException;
 use App\Services\OtpService;
@@ -17,6 +18,7 @@ use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
 use Laravel\Socialite\Facades\Socialite;
 use RuntimeException;
 use Throwable;
@@ -71,6 +73,16 @@ class GoogleAuthController extends Controller
 
         // Jika user melakukan REGISTER dengan Google dan belum ada akun
         if (! $user) {
+            if (! empty($email)) {
+                try {
+                    app(AccountContactVerificationService::class)
+                        ->assertAvailableForRegistration('email', $email);
+                } catch (ValidationException) {
+                    return redirect()->route('register')
+                        ->with('error', 'Email Google ini sedang digunakan untuk verifikasi akun lain. Silakan coba lagi nanti atau gunakan email lain.');
+                }
+            }
+
             $user = User::create([
                 'nama' => $googleUser->getName() ?: $googleUser->getNickname() ?: 'Google User',
                 'email' => $email,
@@ -156,7 +168,11 @@ class GoogleAuthController extends Controller
     /**
      * Authenticate a mobile user with a verified Google ID token.
      */
-    public function apiGoogleLogin(Request $request, GoogleIdTokenVerifier $verifier): JsonResponse
+    public function apiGoogleLogin(
+        Request $request,
+        GoogleIdTokenVerifier $verifier,
+        AccountContactVerificationService $contactVerification,
+    ): JsonResponse
     {
         $validated = $request->validate([
             'id_token' => ['required', 'string', 'max:8192'],
@@ -214,6 +230,8 @@ class GoogleAuthController extends Controller
                     'message' => 'Akun tidak ditemukan. Silakan melakukan registrasi terlebih dahulu.',
                 ], 404);
             }
+
+            $contactVerification->assertAvailableForRegistration('email', $email);
 
             try {
                 $user = DB::transaction(function () use ($nama, $email, $googleId, $avatarPath): User {

@@ -64,6 +64,11 @@ Sebelum menjalankan proyek, pastikan komputer Anda telah terinstal:
    > snapshot kurs, gunakan kode migrasi terbaru lalu ulangi `php artisan migrate`;
    > jangan hapus tabel snapshot `currency_base_migration_rates` secara manual.
 
+   Buat link file publik agar foto profil yang diunggah dapat diakses:
+   ```bash
+   php artisan storage:link
+   ```
+
 7. **Konfigurasi kredensial eksternal**:
    Konfigurasikan `MAIL_*` agar OTP reset password email dapat terkirim.
    `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, dan `FONNTE_TOKEN` diperlukan

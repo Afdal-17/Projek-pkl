@@ -29,6 +29,7 @@ class PhonePasswordResetTest extends TestCase
     {
         return User::factory()->create(array_merge([
             'nomor_telepon' => '081234567890',
+            'nomor_telepon_verified_at' => now(),
             'otp_verified_at' => now(),
             'status' => true,
         ], $overrides));
@@ -141,6 +142,20 @@ class PhonePasswordResetTest extends TestCase
         $googleResponse->assertOk();
         $unverifiedResponse->assertExactJson($googleResponse->json());
         $unknownResponse->assertExactJson($googleResponse->json());
+        Http::assertNothingSent();
+    }
+
+    public function test_phone_reset_requires_verification_of_the_current_phone_number(): void
+    {
+        $this->aktifkanFonnte();
+        $this->buatUserTelepon([
+            'nomor_telepon_verified_at' => null,
+        ]);
+
+        $this->postJson('/api/forgot-password/phone', [
+            'phone' => '081234567890',
+        ])->assertOk();
+
         Http::assertNothingSent();
     }
 

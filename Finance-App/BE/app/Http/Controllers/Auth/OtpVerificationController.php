@@ -35,7 +35,7 @@ class OtpVerificationController extends Controller
         }
 
         return view('auth.otp', [
-            'kanal' => $user->email ? 'email' : 'whatsapp',
+            'kanal' => $user->otp_channel ?: ($user->nomor_telepon ? 'whatsapp' : 'email'),
             'tujuanTertutup' => $this->tujuanTertutup($user),
         ]);
     }
@@ -54,7 +54,7 @@ class OtpVerificationController extends Controller
         if ($user->otp_verified_at) {
             $request->session()->forget('otp_user_id');
 
-            return redirect()->route('login')->with('status', 'Email Anda sudah terverifikasi.');
+            return redirect()->route('login')->with('status', 'Akun Anda sudah terverifikasi.');
         }
 
         $validated = $request->validate([
@@ -70,11 +70,13 @@ class OtpVerificationController extends Controller
         }
 
         if ($this->otp->konfirmasi($user, $validated['kode'])) {
-            // Kode benar = email terverifikasi → akun aktif, langsung masuk dashboard
-            $user->forceFill([
-                'email_verified_at' => $user->email_verified_at ?? now(),
-                'status' => true,
-            ])->save();
+            $verifiedContacts = ['status' => true];
+            if ($user->otp_channel === 'whatsapp') {
+                $verifiedContacts['nomor_telepon_verified_at'] = now();
+            } else {
+                $verifiedContacts['email_verified_at'] = $user->email_verified_at ?? now();
+            }
+            $user->forceFill($verifiedContacts)->save();
 
             $request->session()->forget('otp_user_id');
 
@@ -107,7 +109,7 @@ class OtpVerificationController extends Controller
         if ($user->otp_verified_at) {
             $request->session()->forget('otp_user_id');
 
-            return redirect()->route('login')->with('status', 'Email Anda sudah terverifikasi.');
+            return redirect()->route('login')->with('status', 'Akun Anda sudah terverifikasi.');
         }
 
         // Batas per-akun: mencegah spam pesan ke satu nomor/email tujuan meski
@@ -120,7 +122,7 @@ class OtpVerificationController extends Controller
         }
 
         try {
-            if ($user->email) {
+            if (($user->otp_channel ?: ($user->nomor_telepon ? 'whatsapp' : 'email')) === 'email') {
                 $this->otp->kirim($user);
             } else {
                 if (! app(FonnteService::class)->aktif()) {
@@ -153,7 +155,7 @@ class OtpVerificationController extends Controller
      */
     private function tujuanTertutup(User $user): string
     {
-        if ($user->email) {
+        if (($user->otp_channel ?: ($user->nomor_telepon ? 'whatsapp' : 'email')) === 'email') {
             return $this->emailTertutup($user->email);
         }
 

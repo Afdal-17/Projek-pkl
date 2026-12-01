@@ -1,6 +1,6 @@
 @php
     $currentUser = auth()->user();
-    $headerAvatarUrl = $currentUser && $currentUser->avatar_path ? asset('storage/' . $currentUser->avatar_path) : null;
+    $headerAvatarUrl = $currentUser && $currentUser->avatar_path ? $currentUser->avatar_url : null;
     $headerInitials = $currentUser && $currentUser->nama ? strtoupper(substr(trim($currentUser->nama), 0, 1)) : '?';
     $popupNotifications = $currentUser
         ? $currentUser->notifikasi()

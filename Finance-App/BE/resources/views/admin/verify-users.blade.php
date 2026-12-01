@@ -9,7 +9,8 @@
         'id' => $user->id_user,
         'name' => $user->nama,
         'email' => $user->email,
-        'avatar' => $user->avatar_path ? asset('storage/' . $user->avatar_path) : null,
+        'avatar' => $user->avatar_url,
+        'phone' => $user->nomor_telepon,
         'created_at' => $user->created_at->format('d M Y H:i'),
         'created_diff' => $user->created_at->diffForHumans(),
     ])->values();
@@ -18,16 +19,6 @@
 <div
     x-data="{
         users: @js($userRows),
-        search: '',
-
-        get filtered() {
-            const q = this.search.toLowerCase().trim();
-            if (!q) return this.users;
-            return this.users.filter(u => 
-                u.name.toLowerCase().includes(q) || 
-                u.email.toLowerCase().includes(q)
-            );
-        },
 
         async verifyUser(user) {
             if (!confirm('Verifikasi user ' + user.name + '?')) return;
@@ -68,25 +59,29 @@
         <div class="flex flex-wrap items-center justify-between gap-3 border-b border-line px-6 py-4">
             <div>
                 <h2 class="text-xl font-bold">Unverified Users</h2>
-                <p class="mt-0.5 text-xs text-muted" x-text="filtered.length + ' users menunggu verifikasi'"></p>
+                <p class="mt-0.5 text-xs text-muted" x-text="users.length + ' users menunggu verifikasi'"></p>
             </div>
 
-            <div class="relative w-full sm:w-64">
+            <form method="GET" action="{{ route('admin.verify-users') }}" class="relative w-full sm:w-64">
                 <input
                     type="text"
-                    x-model="search"
-                    placeholder="Search by name or email..."
-                    class="w-full rounded-lg border border-line bg-white py-2 pl-9 pr-3 text-sm focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/20"
+                    name="q"
+                    value="{{ $search }}"
+                    placeholder="Search by name, email, or phone..."
+                    class="w-full rounded-lg border border-line bg-white py-2 pl-9 pr-16 text-sm focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/20"
                 >
                 <x-icon name="search" size="h-4 w-4"
                     class="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted" />
-            </div>
+                <button type="submit" class="absolute right-2 top-1/2 -translate-y-1/2 text-xs font-medium text-brand">
+                    {{ __('admin.search') }}
+                </button>
+            </form>
         </div>
 
         {{-- Table header --}}
         <div class="overflow-x-auto">
         <div class="min-w-[640px]">
-        <div x-show="filtered.length > 0" class="grid grid-cols-[2fr_2.6fr_1.5fr_1fr] gap-4 bg-gray-50 px-6 py-3 text-xs font-semibold text-muted">
+        <div x-show="users.length > 0" class="grid grid-cols-[2fr_2.6fr_1.5fr_1fr] gap-4 bg-gray-50 px-6 py-3 text-xs font-semibold text-muted">
             <span>Name</span>
             <span>Email</span>
             <span>Registered</span>
@@ -94,7 +89,7 @@
         </div>
 
         {{-- Table body --}}
-        <template x-for="u in filtered" :key="u.id">
+        <template x-for="u in users" :key="u.id">
             <div class="grid grid-cols-[2fr_2.6fr_1.5fr_1fr] items-center gap-4 border-t border-line px-6 py-3 text-sm">
 
                 <div class="flex items-center gap-3">
@@ -108,7 +103,12 @@
                     <span class="font-medium" x-text="u.name"></span>
                 </div>
 
-                <span class="text-muted" x-text="u.email"></span>
+                <div class="text-muted">
+                    <span x-text="u.email || '—'"></span>
+                    <template x-if="u.phone">
+                        <div class="text-xs" x-text="u.phone"></div>
+                    </template>
+                </div>
 
                 <div>
                     <span class="text-muted" x-text="u.created_diff"></span>
@@ -129,7 +129,7 @@
         </div>
 
         {{-- Empty state --}}
-        <div x-show="filtered.length === 0" class="border-t border-line px-6 py-10 text-center text-sm text-muted">
+        <div x-show="users.length === 0" class="border-t border-line px-6 py-10 text-center text-sm text-muted">
             <template x-if="search">
                 <p>No users found matching your search.</p>
             </template>

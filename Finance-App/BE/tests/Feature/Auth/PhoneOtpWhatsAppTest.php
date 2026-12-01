@@ -87,9 +87,24 @@ class PhoneOtpWhatsAppTest extends TestCase
 
         $response->assertCreated()
             ->assertJsonPath('nomor_telepon', '081234567890');
-        Http::assertSent(fn ($request) => str_contains($request->url(), 'api.fonnte.com/send')
-            && $request['target'] === '6281234567890'
-            && str_contains($request['message'], 'Verification Code'));
+        $user = User::where('nomor_telepon', '081234567890')->firstOrFail();
+        $code = null;
+        Http::assertSent(function ($request) use (&$code): bool {
+            preg_match('/(?<!\d)(\d{6})(?!\d)/', (string) $request['message'], $matches);
+            $code = $matches[1] ?? null;
+
+            return str_contains($request->url(), 'api.fonnte.com/send')
+                && $request['target'] === '6281234567890'
+                && str_contains($request['message'], 'Verification Code');
+        });
+
+        $this->postJson('/api/register/verify-otp', [
+            'user_id' => $user->id_user,
+            'kode' => $code,
+        ])->assertOk();
+
+        $this->assertNull($user->fresh()->email_verified_at);
+        $this->assertNotNull($user->fresh()->nomor_telepon_verified_at);
     }
 
     public function test_api_phone_registration_does_not_create_account_when_fonnte_is_inactive(): void
@@ -129,7 +144,7 @@ class PhoneOtpWhatsAppTest extends TestCase
     public function test_correct_whatsapp_otp_activates_account_and_logs_in(): void
     {
         $user = $this->buatUserTelepon();
-        $kode = app(OtpService::class)->buatKode($user);
+        $kode = app(OtpService::class)->buatKode($user, 'whatsapp');
 
         $response = $this->withSession(['otp_user_id' => $user->id_user])
             ->post(route('otp.verify'), ['kode' => $kode]);
@@ -139,7 +154,8 @@ class PhoneOtpWhatsAppTest extends TestCase
 
         $user->refresh();
         $this->assertNotNull($user->otp_verified_at);
-        $this->assertNotNull($user->email_verified_at);
+        $this->assertNull($user->email_verified_at);
+        $this->assertNotNull($user->nomor_telepon_verified_at);
         $this->assertTrue((bool) $user->status);
         $this->assertNull($user->otp_kode);
     }
@@ -147,7 +163,7 @@ class PhoneOtpWhatsAppTest extends TestCase
     public function test_login_with_pending_phone_otp_is_redirected_to_otp_page(): void
     {
         $user = $this->buatUserTelepon();
-        app(OtpService::class)->buatKode($user);
+        app(OtpService::class)->buatKode($user, 'whatsapp');
 
         $response = $this->post(route('login'), [
             'phone' => '081234567890',
@@ -162,7 +178,7 @@ class PhoneOtpWhatsAppTest extends TestCase
     public function test_otp_page_shows_masked_phone_for_whatsapp_channel(): void
     {
         $user = $this->buatUserTelepon();
-        app(OtpService::class)->buatKode($user);
+        app(OtpService::class)->buatKode($user, 'whatsapp');
 
         $response = $this->withSession(['otp_user_id' => $user->id_user])
             ->get(route('otp.show'));
@@ -189,7 +205,7 @@ class PhoneOtpWhatsAppTest extends TestCase
         ]);
 
         $user = $this->buatUserTelepon();
-        app(OtpService::class)->buatKode($user);
+        app(OtpService::class)->buatKode($user, 'whatsapp');
 
         $response = $this->withSession(['otp_user_id' => $user->id_user])
             ->post(route('otp.resend'));

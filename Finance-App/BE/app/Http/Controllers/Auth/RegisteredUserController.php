@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Auth;
 
 use App\Http\Controllers\Controller;
 use App\Models\User;
+use App\Services\AccountContactVerificationService;
 use App\Services\FonnteService;
 use App\Services\OtpDeliveryException;
 use App\Services\OtpService;
@@ -31,7 +32,7 @@ class RegisteredUserController extends Controller
     /**
      * API Endpoint untuk registrasi user via email atau nomor telepon dari Mobile / Frontend.
      */
-    public function apiStore(Request $request): JsonResponse
+    public function apiStore(Request $request, AccountContactVerificationService $contactVerification): JsonResponse
     {
         $request->merge(['nama' => $request->input('nama', $request->input('name'))]);
         $phoneInput = $request->input('phone', $request->input('nomor_telepon'));
@@ -46,6 +47,11 @@ class RegisteredUserController extends Controller
                 'email' => ['nullable', 'string', 'lowercase', 'max:255', 'unique:'.User::class.',email'],
                 'password' => ['required', 'string', Rules\Password::defaults()],
             ]);
+
+            $contactVerification->assertAvailableForRegistration('phone', $cleanPhone);
+            if ($request->filled('email')) {
+                $contactVerification->assertAvailableForRegistration('email', (string) $request->input('email'));
+            }
 
             if (! app(FonnteService::class)->aktif()) {
                 return response()->json([
@@ -105,6 +111,7 @@ class RegisteredUserController extends Controller
             ],
             'password' => ['required', 'string', Rules\Password::defaults()],
         ]);
+        $contactVerification->assertAvailableForRegistration('email', (string) $request->input('email'));
 
         try {
             $user = DB::transaction(function () use ($request): User {
@@ -174,14 +181,19 @@ class RegisteredUserController extends Controller
         }
 
         // OTP benar -> Verifikasi sukses
-        $user->forceFill([
-            'email_verified_at' => now(),
+        $verifiedContacts = [
             'otp_verified_at' => now(),
             'status' => true,
             'otp_kode' => null,
             'otp_expires_at' => null,
             'otp_attempts' => 0,
-        ])->save();
+        ];
+        if (($user->otp_channel ?: ($user->nomor_telepon ? 'whatsapp' : 'email')) === 'whatsapp') {
+            $verifiedContacts['nomor_telepon_verified_at'] = now();
+        } else {
+            $verifiedContacts['email_verified_at'] = now();
+        }
+        $user->forceFill($verifiedContacts)->save();
 
         // Buat Sanctum token agar langsung bisa login otomatis setelah verifikasi
         $token = $user->createToken('mobile-register-token')->plainTextToken;
@@ -215,7 +227,8 @@ class RegisteredUserController extends Controller
             return response()->json(['message' => 'Akun tidak memiliki tujuan pengiriman OTP.'], 422);
         }
 
-        if ($user->nomor_telepon && ! app(FonnteService::class)->aktif()) {
+        $otpChannel = $user->otp_channel ?: ($user->nomor_telepon ? 'whatsapp' : 'email');
+        if ($otpChannel === 'whatsapp' && ! app(FonnteService::class)->aktif()) {
             return response()->json([
                 'message' => 'Pengiriman OTP WhatsApp sedang tidak tersedia. Silakan coba lagi nanti.',
             ], 503);
@@ -231,7 +244,7 @@ class RegisteredUserController extends Controller
         RateLimiter::hit($rateLimitKey, 900);
 
         try {
-            if ($user->nomor_telepon) {
+            if ($otpChannel === 'whatsapp') {
                 app(OtpService::class)->kirimWhatsapp($user);
             } else {
                 app(OtpService::class)->kirim($user);
@@ -252,7 +265,7 @@ class RegisteredUserController extends Controller
      *
      * @throws ValidationException
      */
-    public function store(Request $request): RedirectResponse
+    public function store(Request $request, AccountContactVerificationService $contactVerification): RedirectResponse
     {
         $request->merge(['nama' => $request->input('nama', $request->input('name'))]);
         $phoneInput = $request->input('phone', $request->input('nomor_telepon'));
@@ -282,6 +295,11 @@ class RegisteredUserController extends Controller
                 ],
                 'password' => ['required', 'confirmed', Rules\Password::defaults()],
             ]);
+
+            $contactVerification->assertAvailableForRegistration('phone', $cleanPhone);
+            if ($request->filled('email')) {
+                $contactVerification->assertAvailableForRegistration('email', (string) $request->input('email'));
+            }
 
             $user = User::create([
                 'nama' => $request->nama,
@@ -340,6 +358,7 @@ class RegisteredUserController extends Controller
             ],
             'password' => ['required', 'confirmed', Rules\Password::defaults()],
         ]);
+        $contactVerification->assertAvailableForRegistration('email', (string) $request->input('email'));
 
         $user = User::create([
             'nama' => $request->nama,

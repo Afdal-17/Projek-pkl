@@ -200,7 +200,12 @@ membalas `422`.
 | GET | `/user` | Data user yang sedang login |
 | GET | `/account` | Profil akun + `avatar_url` |
 | GET | `/currency/rates` | Kurs harian terbaru/cached dengan USD sebagai basis |
-| PATCH | `/account` | Ubah profil (`nama`, `email`, `nomor_telepon`, `lokasi`, `mata_uang`) |
+| PATCH | `/account` | Ubah profil; email/telepon baru memerlukan OTP |
+| GET | `/account/contact-verifications` | Daftar verifikasi kontak yang masih menunggu |
+| POST | `/account/contact-verifications` | Minta OTP untuk email/telepon |
+| POST | `/account/contact-verifications/resend` | Kirim ulang OTP kontak |
+| POST | `/account/contact-verifications/verify` | Verifikasi OTP kontak |
+| POST | `/account/google/link` | Tautkan Google menggunakan ID token, harus login |
 | PATCH | `/account/currency` | Ganti mata uang tampilan (`IDR`/`USD`/`EUR`) |
 | POST | `/account/avatar` | Upload avatar (multipart `avatar`, jpg/png maks 2 MB) |
 | DELETE | `/account/avatar` | Hapus avatar → **204** |
@@ -228,6 +233,71 @@ PATCH /api/account
 
 200 OK  { "status": "profile-updated", "currency": "USD" }
 ```
+
+Jika email atau nomor telepon berubah, backend **tidak** langsung mengganti
+kontak aktif. Kirim perubahan lewat `PATCH /api/account`; respons **202** berisi
+`status: "verification_required"`, `type`, `destination_masked`, dan
+`expires_in_minutes`. Satu metode kontak harus diverifikasi sebelum mengubah
+metode lainnya. Email diverifikasi lewat OTP email; telepon lewat OTP WhatsApp.
+Kode berlaku 10 menit dan maksimal 5 percobaan. Kontak baru menjadi aktif hanya
+setelah verifikasi sukses; kontak lama tetap aktif sampai saat itu.
+
+```json
+POST /api/account/contact-verifications/verify
+{ "type": "phone", "code": "481926" }
+
+200 OK
+{ "status": "verified", "type": "phone", "contact": { "...": "kontak akun" } }
+```
+
+`POST /api/account/contact-verifications` menerima `{ "type": "email|phone",
+"value": "..." }` untuk meminta OTP, termasuk memverifikasi ulang kontak lama
+yang belum memiliki status verifikasi. Kirim ulang dengan
+`POST /api/account/contact-verifications/resend` dan body `{ "type": "email|phone" }`.
+`GET /api/account/contact-verifications` mengembalikan tujuan tertutup dan waktu
+kedaluwarsa tantangan yang masih aktif. Batas kirim adalah 3 kali per 15 menit
+per user dan 5 kali per menit per IP; verifikasi dibatasi 10 kali per menit per IP.
+Jika email/nomor sudah digunakan akun lain, API membalas **422**. Jangan kirim
+kode OTP ke klien atau menyimpan kode plaintext. Hanya satu tantangan kontak
+yang aktif per user; meminta OTP untuk metode lain membatalkan tantangan sebelumnya.
+Kontak yang sedang menunggu verifikasi juga tidak dapat dipakai untuk pendaftaran
+akun baru sampai tantangan tersebut kedaluwarsa atau diganti.
+
+### Integrasi web berbasis session
+
+Vue/Flutter yang memakai API tetap menggunakan route `/api/...` dan Bearer
+token. Web Laravel yang memakai session menggunakan route tanpa prefix `/api`,
+session login, dan `X-CSRF-TOKEN`: `PATCH /account` serta
+`POST /account/contact-verifications`,
+`POST /account/contact-verifications/resend`, dan
+`POST /account/contact-verifications/verify`. Kirim
+`Accept: application/json` untuk request AJAX agar memperoleh response JSON
+(`202` saat OTP dikirim); tanpa header itu, route mengembalikan redirect dan
+status melalui session. `GET /account` memuat profil serta tantangan yang masih
+aktif untuk ditampilkan di halaman akun. Web harus menampilkan input OTP setelah
+`202` dan hanya menampilkan kontak baru setelah verifikasi sukses `200`.
+
+Untuk menautkan Google dari aplikasi API, user harus sudah login dan mengirim
+`POST /api/account/google/link` dengan body `{ "id_token": "..." }` serta
+Bearer token Sanctum. Endpoint ini hanya mengubah `google_id`; email utama tidak diganti dan akun
+tidak digabung berdasarkan kesamaan email. Jika sudah ada Google yang tertaut,
+identitas lama diganti hanya setelah ID token Google baru berhasil diverifikasi.
+ID token harus valid untuk Web Client ID yang dikonfigurasi. Identitas Google
+atau email Google yang sudah dimiliki akun lain mendapat **409**.
+
+Untuk web, buka `GET /account/google/link` dalam sesi login; Google akan kembali
+ke `/account/google/link/callback`. Tambahkan URL callback itu ke daftar
+Authorized redirect URIs di Google Cloud Console. Ini alur tertaut yang terpisah
+dari endpoint login/register publik `/api/auth/google`.
+Respons API mengembalikan `status: "linked"`, `"relinked"`, atau `"already_linked"`
+sesuai hasil penautan.
+
+Pemulihan password melalui WhatsApp hanya tersedia setelah nomor telepon akun
+tercatat terverifikasi (`nomor_telepon_verified_at`). Migrasi tidak menganggap
+nomor lama sudah terverifikasi karena riwayat OTP lama tidak mencatat kanal
+secara andal. Pengguna lama yang timestamp-nya kosong perlu login dengan metode
+yang masih aktif, lalu verifikasi ulang nomor dari pengaturan akun sebelum dapat
+menggunakan pemulihan lewat telepon.
 
 > Tidak ada field `password` di endpoint ini — ubah password lewat halaman web Breeze.
 > Mata uang dasar aplikasi dan default akun baru adalah USD. Nominal yang
@@ -534,6 +604,7 @@ GET /api/notifications?read=0
 | **419** | **URL tanpa prefix `/api`** → CSRF token mismatch | Perbaiki base URL |
 | **422** | Validasi / saldo kurang / duplikat 30 detik / OTP salah atau kedaluwarsa / rate limit login | Baca `errors` |
 | **409** | Email akun Google digunakan untuk reset password | Arahkan ke Google Sign-In |
+| **409** | Identitas Google sudah tertaut ke akun lain | Gunakan akun Google yang belum tertaut |
 | **503** | Pengiriman OTP registrasi/reset email gagal atau Fonnte belum dikonfigurasi | Periksa konfigurasi provider dan log |
 | **429** | Throttle endpoint (mis. pemulihan nomor telepon) | Tunggu sesuai `Retry-After`, lalu coba kembali |
 | **403** | (Apache XAMPP di port 8000) | Pakai port 8003 |
@@ -559,6 +630,11 @@ POST   /api/logout
 GET    /api/user
 GET    /api/account
 PATCH  /api/account
+GET    /api/account/contact-verifications
+POST   /api/account/contact-verifications
+POST   /api/account/contact-verifications/resend
+POST   /api/account/contact-verifications/verify
+POST   /api/account/google/link
 PATCH  /api/account/currency
 POST   /api/account/avatar
 DELETE /api/account/avatar

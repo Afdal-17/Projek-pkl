@@ -1,6 +1,8 @@
 <?php
 
 use App\Http\Controllers\AdminController;
+use App\Http\Controllers\AccountContactVerificationController;
+use App\Http\Controllers\Auth\GoogleAccountLinkController;
 use App\Http\Controllers\DompetController;
 use App\Http\Controllers\KategoriController;
 use App\Http\Controllers\NotifikasiController;
@@ -72,6 +74,19 @@ Route::get('/', function () {
 Route::middleware('auth')->group(function () {
     Route::get('/account', [ProfileController::class, 'frontendEdit'])->name('account');
     Route::patch('/account', [ProfileController::class, 'frontendUpdate'])->name('account.update');
+    Route::post('/account/contact-verifications', [AccountContactVerificationController::class, 'store'])
+        ->middleware('throttle:5,1')
+        ->name('account.contact-verifications.store');
+    Route::post('/account/contact-verifications/resend', [AccountContactVerificationController::class, 'resend'])
+        ->middleware('throttle:5,1')
+        ->name('account.contact-verifications.resend');
+    Route::post('/account/contact-verifications/verify', [AccountContactVerificationController::class, 'verify'])
+        ->middleware('throttle:10,1')
+        ->name('account.contact-verifications.verify');
+    Route::get('/account/google/link', [GoogleAccountLinkController::class, 'redirectToGoogle'])
+        ->name('account.google.link');
+    Route::get('/account/google/link/callback', [GoogleAccountLinkController::class, 'handleGoogleCallback'])
+        ->name('account.google.link.callback');
     Route::patch('/account/currency', [ProfileController::class, 'switchCurrency'])->name('account.currency.switch');
     Route::post('/account/avatar', [ProfileController::class, 'updateAvatar'])->name('account.avatar.update');
     Route::delete('/account/avatar', [ProfileController::class, 'deleteAvatar'])->name('account.avatar.destroy');

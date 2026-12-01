@@ -5,6 +5,9 @@ namespace App\Http\Controllers;
 use App\Models\Transaksi;
 use App\Models\Transfer;
 use App\Models\User;
+use App\Services\AccountContactVerificationService;
+use App\Services\OtpDeliveryException;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -52,23 +55,35 @@ class AdminController extends Controller
         ]);
     }
 
-    public function manageUsers(): View
+    public function manageUsers(Request $request): View
     {
+        $validated = $request->validate([
+            'q' => ['nullable', 'string', 'max:255'],
+        ]);
+        $search = trim($validated['q'] ?? '');
+
         return view('admin.users', [
-            'users' => User::where('role', 'user')
-                ->whereNotNull('email_verified_at')
+            'users' => $this->applyUserSearch($this->verifiedUsersQuery(), $search)
                 ->orderBy('nama')
-                ->paginate(15),
+                ->paginate(15)
+                ->withQueryString(),
+            'search' => $search,
         ]);
     }
 
-    public function verifyUsers(): View
+    public function verifyUsers(Request $request): View
     {
+        $validated = $request->validate([
+            'q' => ['nullable', 'string', 'max:255'],
+        ]);
+        $search = trim($validated['q'] ?? '');
+
         return view('admin.verify-users', [
-            'users' => User::where('role', 'user')
-                ->whereNull('email_verified_at')
+            'users' => $this->applyUserSearch($this->pendingVerificationUsersQuery(), $search)
                 ->orderBy('created_at', 'desc')
-                ->paginate(15),
+                ->paginate(15)
+                ->withQueryString(),
+            'search' => $search,
         ]);
     }
 
@@ -109,15 +124,10 @@ class AdminController extends Controller
 
     public function apiUsers(Request $request): JsonResponse
     {
-        $q = $request->input('q');
-        $query = User::where('role', 'user')
-            ->whereNotNull('email_verified_at')
-            ->when($q, function ($query, $q) {
-                return $query->where(function ($sub) use ($q) {
-                    $sub->where('nama', 'like', "%{$q}%")
-                        ->orWhere('email', 'like', "%{$q}%");
-                });
-            })
+        $validated = $request->validate([
+            'q' => ['nullable', 'string', 'max:255'],
+        ]);
+        $query = $this->applyUserSearch($this->verifiedUsersQuery(), $validated['q'] ?? null)
             ->orderBy('nama');
 
         return response()->json($query->paginate(20));
@@ -125,19 +135,48 @@ class AdminController extends Controller
 
     public function apiVerifyUsers(Request $request): JsonResponse
     {
-        $q = $request->input('q');
-        $query = User::where('role', 'user')
-            ->whereNull('email_verified_at')
-            ->when($q, function ($query, $q) {
-                return $query->where(function ($sub) use ($q) {
-                    $sub->where('nama', 'like', "%{$q}%")
-                        ->orWhere('email', 'like', "%{$q}%");
-                });
-            })
+        $validated = $request->validate([
+            'q' => ['nullable', 'string', 'max:255'],
+        ]);
+        $query = $this->applyUserSearch($this->pendingVerificationUsersQuery(), $validated['q'] ?? null)
             ->orderByDesc('created_at');
 
         return response()->json($query->paginate(20));
     }
+
+    private function verifiedUsersQuery(): Builder
+    {
+        return User::query()
+            ->where('role', 'user')
+            ->where(function (Builder $query) {
+                $query->whereNotNull('email_verified_at')
+                    ->orWhereNotNull('otp_verified_at');
+            });
+    }
+
+    private function pendingVerificationUsersQuery(): Builder
+    {
+        return User::query()
+            ->where('role', 'user')
+            ->whereNull('email_verified_at')
+            ->whereNull('otp_verified_at');
+    }
+
+    private function applyUserSearch(Builder $query, ?string $search): Builder
+    {
+        $search = trim($search ?? '');
+
+        if ($search === '') {
+            return $query;
+        }
+
+        return $query->where(function (Builder $query) use ($search) {
+            $query->where('nama', 'like', "%{$search}%")
+                ->orWhere('email', 'like', "%{$search}%")
+                ->orWhere('nomor_telepon', 'like', "%{$search}%");
+        });
+    }
+
 public function toggleStatus(Request $request, User $user): \Illuminate\Http\JsonResponse|RedirectResponse
     {
         abort_if($user->is($request->user()), 422, 'Admin tidak dapat menonaktifkan akunnya sendiri.');
@@ -238,7 +277,11 @@ public function toggleStatus(Request $request, User $user): \Illuminate\Http\Jso
         return back()->with('status', 'Akun user telah diverifikasi dan dapat login.');
     }
 
-    public function updateUser(Request $request, User $user): JsonResponse
+    public function updateUser(
+        Request $request,
+        User $user,
+        AccountContactVerificationService $contactVerification,
+    ): JsonResponse
     {
         abort_if($user->isAdmin(), 403, 'Akun admin tidak dapat diubah dari halaman ini.');
 
@@ -254,7 +297,29 @@ public function toggleStatus(Request $request, User $user): \Illuminate\Http\Jso
             ],
         ]);
 
-        $user->update(['nama' => $validated['name'], 'email' => $validated['email']]);
+        $user->update(['nama' => $validated['name']]);
+
+        if ($user->email !== $validated['email'] || $user->email_verified_at === null) {
+            try {
+                $verification = $contactVerification->request($user, 'email', $validated['email']);
+            } catch (OtpDeliveryException $e) {
+                report($e);
+
+                return response()->json([
+                    'message' => 'Kode verifikasi gagal dikirim. Email akun belum diubah.',
+                ], 503);
+            }
+
+            if ($verification['status'] === 'verification_required') {
+                return response()->json([
+                    'status' => 'verification_required',
+                    'message' => 'Kode verifikasi telah dikirim. Email lama tetap aktif sampai kode benar.',
+                    ...$verification,
+                    'name' => $user->nama,
+                    'email' => $user->email,
+                ], 202);
+            }
+        }
 
         return response()->json(['name' => $user->nama, 'email' => $user->email]);
     }

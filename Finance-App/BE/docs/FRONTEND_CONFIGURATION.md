@@ -197,7 +197,76 @@ async function setPhonePassword(phone, resetToken, password) {
 }
 ```
 
-## 4. Contoh Implementasi di Flutter (Mobile)
+## 4. Integrasi perubahan email dan nomor telepon
+
+### Aplikasi Vue.js dan Flutter yang memakai API
+
+Semua request profil memakai token Sanctum. Kirim `Accept: application/json`,
+`Content-Type: application/json`, dan `Authorization: Bearer <token>`.
+Minta profil awal dengan `GET /api/account`; daftar tantangan yang masih aktif
+ada di `pending_contact_verifications`. Alternatifnya, panggil
+`GET /api/account/contact-verifications`, yang mengembalikan `{ "pending": [...] }`.
+
+Kirim perubahan profil lewat `PATCH /api/account`, misalnya:
+
+```json
+{
+  "name": "Nama Baru",
+  "email": "baru@example.com",
+  "phone": "081234567890",
+  "location": "Jakarta",
+  "currency": "IDR"
+}
+```
+
+- `200` dengan `status: "profile-updated"`: perubahan profil biasa berhasil.
+- `202` dengan `status: "verification_required"`: backend mengirim OTP ke
+  kontak baru dan mengembalikan `type`, `destination_masked`, serta
+  `expires_in_minutes`. Tampilkan input OTP untuk email atau nomor yang sesuai.
+- Pada `202`, jangan anggap kontak baru sudah tersimpan. Kontak lama tetap aktif
+  sampai OTP benar; perubahan kontak tidak boleh dilakukan bersamaan.
+- Jika user memilih mengganti kontak dengan metode lain sebelum menyelesaikan
+  OTP, tantangan sebelumnya dibatalkan. Jangan pernah mengharapkan kode OTP
+  dikirim di response atau menyimpannya di aplikasi.
+
+Verifikasi menggunakan `POST /api/account/contact-verifications/verify`:
+
+```json
+{ "type": "email", "code": "481926" }
+```
+
+Sukses `200` mengembalikan `status: "verified"` dan objek `contact` terbaru.
+Untuk mengulang pengiriman, kirim `POST /api/account/contact-verifications/resend`
+dengan `{ "type": "email" }` atau `{ "type": "phone" }`. Untuk meminta OTP
+secara eksplisit—misalnya verifikasi ulang nomor lama—gunakan
+`POST /api/account/contact-verifications` dengan
+`{ "type": "phone", "value": "081234567890" }`.
+
+Tangani respons `422` sebagai validasi/kontak sudah dipakai atau kode salah,
+`429` sebagai batas permintaan, `401` sebagai sesi/token yang perlu diperbarui,
+dan `503` sebagai kegagalan pengiriman OTP. OTP email dikirim ke alamat baru;
+OTP nomor telepon dikirim melalui WhatsApp ke nomor baru.
+
+### Web Laravel yang memakai session
+
+Halaman web berbasis session menggunakan route tanpa prefix `/api` dan tanpa
+Bearer token. Gunakan session login dan kirim `X-CSRF-TOKEN` serta
+`Accept: application/json` untuk request AJAX:
+
+| Method | Route | Tujuan |
+|---|---|---|
+| `GET` | `/account` | Muat profil dan tantangan OTP aktif |
+| `PATCH` | `/account` | Simpan profil; `202` berarti perlu OTP |
+| `POST` | `/account/contact-verifications` | Minta OTP `{ "type": "email|phone", "value": "..." }` |
+| `POST` | `/account/contact-verifications/resend` | Kirim ulang `{ "type": "email|phone" }` |
+| `POST` | `/account/contact-verifications/verify` | Verifikasi `{ "type": "email|phone", "code": "..." }` |
+
+Saat menerima `202`, tampilkan formulir OTP pada halaman akun dan jangan
+menampilkan kontak baru sebagai terverifikasi. Setelah `200` dari endpoint
+verifikasi, muat ulang profil agar kontak dan timestamp verifikasinya diperbarui.
+Form HTML non-AJAX akan mengikuti redirect dan membaca status dari session.
+
+## 5. Contoh Implementasi di Flutter (Mobile)
 
 ### Setup Base URL & Dio / HTTP Client
 ```dart
@@ -262,7 +331,7 @@ Future<void> verifyOtp(int userId, String kode) async {
 
 ---
 
-## 5. Checklist Integrasi untuk Tim Frontend
+## 6. Checklist Integrasi untuk Tim Frontend
 - [ ] Memastikan base URL berakhiran `/api` dan menggunakan domain ngrok HTTPS.
 - [ ] Memastikan header `Authorization: Bearer <token>` disertakan pada seluruh request privat.
 - [ ] Tidak melakukan kalkulasi kurs manual di sisi client (frontend).
@@ -270,3 +339,5 @@ Future<void> verifyOtp(int userId, String kode) async {
 - [ ] Menyediakan pengiriman ulang OTP melalui `/api/register/resend-otp` dan menampilkan pesan error jika API membalas `503`.
 - [ ] Menggunakan Web Client ID yang sama dengan backend sebagai Flutter `serverClientId`; kirim `id_token` dan `mode` ke `/api/auth/google` (bukan profil mentah).
 - [ ] Registrasi Google menyelesaikan OTP sebelum token Sanctum disimpan.
+- [ ] Perubahan email/telepon menangani respons `202`, menampilkan OTP, dan
+      hanya memperbarui tampilan kontak setelah verifikasi `200`.

@@ -29,6 +29,7 @@ sebelum memastikan status migrasi dan data.
 | 6 | `target_tabungan` | Menyimpan target finansial & progres tabungan | Milik 1 `user` & berelasi opsional dengan `dompet` |
 | 7 | `notifikasi` | Menyimpan pesan pemberitahuan in-app untuk user | Milik 1 `user` |
 | 8 | `personal_access_tokens` | Menyimpan token autentikasi API Laravel Sanctum | Polimorfik ke tabel `users` |
+| 9 | `user_contact_verifications` | Menyimpan hash OTP sementara saat email/telepon akun diubah | Milik 1 `user`, dihapus setelah verifikasi atau akun dihapus |
 
 ---
 
@@ -43,11 +44,23 @@ Menyimpan informasi profil, kredensial, role, dan status keamanan pengguna.
 * `role` (ENUM: `user`, `admin`)
 * `status` (BOOLEAN: aktif / non-aktif)
 * `email_verified_at` (TIMESTAMP, nullable)
+* `nomor_telepon_verified_at` (TIMESTAMP, nullable; bukti verifikasi nomor telepon yang sedang tersimpan)
+* `otp_channel` (VARCHAR, nullable; kanal OTP registrasi: `email` atau `whatsapp`)
 * `google_id` (VARCHAR, nullable, unique - untuk login Google)
 * `mata_uang` (VARCHAR, default: `USD`; migration baru tidak mengubah preferensi user yang sudah tersimpan)
 * `banned_at`, `ban_reason` (untuk fitur hukuman banned admin)
 
-### B. Tabel `dompet`
+### B. Tabel `user_contact_verifications`
+Menyimpan tantangan verifikasi kontak baru; OTP disimpan sebagai hash, berlaku
+10 menit, dan dihapus setelah sukses, kedaluwarsa saat diverifikasi, atau gagal
+terkirim. Kontak utama pada tabel `user` tidak berubah sebelum OTP benar.
+* `id_user` (Foreign Key ke `user.id_user`, cascade delete)
+* `type` (`email` atau `phone`) dan `value` (kontak tujuan; API hanya menampilkan bentuk tertutup)
+* `otp_hash`, `expires_at`, `attempts`
+* Maksimal satu tantangan per user dan jenis kontak; tujuan pending tidak dapat
+  dipakai oleh tantangan akun lain.
+
+### C. Tabel `dompet`
 Menyimpan daftar dompet keuangan user (Cash, Bank, E-Wallet, dll).
 * `id` (Primary Key, INT)
 * `user_id` (Foreign Key ke `users.id_user`)
@@ -56,7 +69,7 @@ Menyimpan daftar dompet keuangan user (Cash, Bank, E-Wallet, dll).
 * `saldo_awal`, `saldo` (`DECIMAL(26,8)`, nominal USD dasar)
 * `terima_transfer` (BOOLEAN - status bisa menerima transfer dari user lain)
 
-### C. Tabel `transaksi`
+### D. Tabel `transaksi`
 Mencatat seluruh arus kas masuk dan keluar.
 * `id` (Primary Key, INT)
 * `user_id` (Foreign Key ke `users`)
@@ -67,7 +80,7 @@ Mencatat seluruh arus kas masuk dan keluar.
 * `tanggal` (DATE)
 * `catatan` (TEXT, nullable)
 
-### D. Tabel `target_tabungan`
+### E. Tabel `target_tabungan`
 Mencatat impian atau target finansial user.
 * `id` (Primary Key, INT)
 * `user_id` (Foreign Key ke `users`)
@@ -77,7 +90,7 @@ Mencatat impian atau target finansial user.
 * `tanggal_target` (DATE)
 * `status` (ENUM: `aktif`, `tercapai`)
 
-### E. Tabel `transfer` dan `notifikasi`
+### F. Tabel `transfer` dan `notifikasi`
 * `transfer.jumlah` (`DECIMAL(26,8)`, nominal USD dasar)
 * `notifikasi.jumlah` (`DECIMAL(26,8)`, nullable, nominal USD dasar)
 

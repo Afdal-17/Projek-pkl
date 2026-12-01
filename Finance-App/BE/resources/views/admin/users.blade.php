@@ -9,8 +9,9 @@
         'id' => $user->id_user,
         'name' => $user->nama,
         'email' => $user->email,
-        'avatar' => $user->avatar_path ? asset('storage/' . $user->avatar_path) : null,
+        'avatar' => $user->avatar_url,
         'status' => $user->banned_at ? __('admin.banned') : ($user->status ? __('admin.active') : 'Inactive'),
+        'phone' => $user->nomor_telepon,
         'banned' => $user->banned_at !== null,
         'ban_reason' => $user->ban_reason,
         'banned_at' => $user->banned_at?->toIso8601String(),
@@ -26,24 +27,12 @@
 <div
     x-data="{
         users: @js($userRows),
-        search: '',
         banningId: null,
         banReason: '',
         csrfToken: @js(csrf_token()),
         statusUrl: @js(route('admin.users.status', ['user' => '__USER__'])),
         banUrl: @js(route('admin.users.ban', ['user' => '__USER__'])),
         deleteUrl: @js(route('admin.users.destroy', ['user' => '__USER__'])),
-
-        get filtered() {
-            const keyword = this.search.toLowerCase().trim();
-
-            if (!keyword) return this.users;
-
-            return this.users.filter(u =>
-                u.name.toLowerCase().includes(keyword) ||
-                u.email.toLowerCase().includes(keyword)
-            );
-        },
 
         async toggleStatus(user) {
             if (!user.canToggle) return;
@@ -140,17 +129,21 @@
                       x-text="users.length + ' users'"></span>
             </div>
 
-            <div class="relative w-full sm:w-72">
+            <form method="GET" action="{{ route('admin.users') }}" class="relative w-full sm:w-72">
                 <x-icon name="search" size="h-4 w-4"
                     class="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted" />
 
                 <input
                     type="text"
-                    x-model="search"
-                    placeholder="{{ __('admin.search') }}"
-                    class="w-full rounded-lg border border-line bg-white py-2.5 pl-9 pr-3 text-sm placeholder:text-muted focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/20"
+                    name="q"
+                    value="{{ $search }}"
+                    placeholder="Search by name, email, or phone..."
+                    class="w-full rounded-lg border border-line bg-white py-2.5 pl-9 pr-16 text-sm placeholder:text-muted focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/20"
                 >
-            </div>
+                <button type="submit" class="absolute right-2 top-1/2 -translate-y-1/2 text-xs font-medium text-brand">
+                    {{ __('admin.search') }}
+                </button>
+            </form>
 
         </div>
 
@@ -168,7 +161,7 @@
                 <span>{{ __('admin.actions') }}</span>
             </div>
 
-            <template x-for="u in filtered" :key="u.id">
+            <template x-for="u in users" :key="u.id">
                 <div class="grid grid-cols-[2fr_2.6fr_1fr_1.3fr] items-center gap-4 border-t border-line px-6 py-3 text-sm">
 
                     <div class="flex items-center gap-3">
@@ -186,7 +179,12 @@
                         <span class="font-medium" x-text="u.name"></span>
                     </div>
 
-                    <span class="text-muted" x-text="u.email"></span>
+                    <div class="text-muted">
+                        <span x-text="u.email || '—'"></span>
+                        <template x-if="u.phone">
+                            <div class="text-xs" x-text="u.phone"></div>
+                        </template>
+                    </div>
 
                     <span>
                         <span
@@ -233,7 +231,7 @@
             </div>
             </div>
 
-            <template x-if="filtered.length === 0">
+            <template x-if="users.length === 0">
                 <p class="border-t border-line px-6 py-10 text-center text-sm text-muted">No users found.</p>
             </template>
 
@@ -243,7 +241,7 @@
         {{-- Footer + pagination (statis dulu) --}}
         <div class="flex items-center justify-between border-t border-line px-6 py-4 text-xs text-muted">
 
-            <span x-text="'Showing ' + filtered.length + ' of ' + users.length + ' users'"></span>
+            <span>Showing {{ $users->count() }} of {{ $users->total() }} users</span>
 
             <div class="flex items-center gap-2">
                 <span class="flex h-8 w-8 items-center justify-center rounded-lg border border-line bg-white">

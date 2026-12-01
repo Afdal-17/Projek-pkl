@@ -57,7 +57,7 @@
 
             <button type="button" x-on:click="open = !open" class="flex w-full items-center gap-3 rounded-lg p-2 text-left hover:bg-page">
                 @if (auth()->user()->avatar_path)
-                    <img src="{{ asset('storage/' . auth()->user()->avatar_path) }}" alt="{{ auth()->user()->nama }}" class="h-10 w-10 rounded-full object-cover ring-1 ring-line" />
+                    <img src="{{ auth()->user()->avatar_url }}" alt="{{ auth()->user()->nama }}" class="h-10 w-10 rounded-full object-cover ring-1 ring-line" />
                 @else
                     <span class="flex h-10 w-10 items-center justify-center rounded-full bg-brand-soft text-sm font-semibold text-brand">{{ strtoupper(substr(trim(auth()->user()->nama), 0, 1)) }}</span>
                 @endif

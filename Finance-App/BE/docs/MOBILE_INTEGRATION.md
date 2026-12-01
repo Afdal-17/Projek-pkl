@@ -672,7 +672,11 @@ Buka tab **Network** (Chrome DevTools remote / Charles / Http Inspector) saat me
 | GET | `/api/user` | Profil user login |
 | POST | `/api/logout` | Cabut token |
 | GET | `/api/account` | Data profil + avatar |
-| PATCH | `/api/account` | Update profil |
+| PATCH | `/api/account` | Update profil; perubahan email/telepon membalas `202` dan perlu OTP |
+| GET | `/api/account/contact-verifications` | Tantangan verifikasi yang masih aktif |
+| POST | `/api/account/contact-verifications` | Minta OTP `{ "type": "email|phone", "value": "..." }` |
+| POST | `/api/account/contact-verifications/resend` | Kirim ulang OTP `{ "type": "email|phone" }` |
+| POST | `/api/account/contact-verifications/verify` | Verifikasi OTP `{ "type": "email|phone", "code": "..." }` |
 | PATCH | `/api/account/currency` | Ganti mata uang |
 | POST | `/api/account/avatar` | Upload avatar |
 | DELETE | `/api/account/avatar` | Hapus avatar |
@@ -1117,11 +1121,49 @@ Dengan begitu perilakunya deterministik dan tidak bergantung pada saldo dompet y
 
 | Method | Endpoint | Body |
 |---|---|---|
-| GET | `/api/account` | — → `{ "user": {...}, "avatar_url": null }` |
-| PATCH | `/api/account` | `{ "nama": "...", "nomor_telepon": "...", "lokasi": "..." }` |
+| GET | `/api/account` | — → profil, avatar, `pending_contact_verifications` |
+| PATCH | `/api/account` | `{ "nama": "...", "email": "...", "nomor_telepon": "...", "lokasi": "..." }` |
+| GET | `/api/account/contact-verifications` | — → `{ "pending": [...] }` |
+| POST | `/api/account/contact-verifications` | `{ "type": "email|phone", "value": "..." }` |
+| POST | `/api/account/contact-verifications/resend` | `{ "type": "email|phone" }` |
+| POST | `/api/account/contact-verifications/verify` | `{ "type": "email|phone", "code": "123456" }` |
 | PATCH | `/api/account/currency` | `{ "mata_uang": "IDR" }` |
 | POST | `/api/account/avatar` | `multipart/form-data`, field **`avatar`** |
 | DELETE | `/api/account/avatar` | — |
+
+**Alur penggantian kontak:** kirim `PATCH /api/account` dengan kontak baru.
+Perubahan kontak membalas **202** dan `status: "verification_required"`; respons
+berisi `type`, `destination_masked`, dan `expires_in_minutes`. Tampilkan layar
+OTP yang sesuai—email dikirim ke alamat baru, telepon dikirim ke WhatsApp nomor
+baru. Kontak lama tetap aktif sampai kode benar. Kirim kode melalui endpoint
+`verify`; respons **200** berisi kontak terbaru. Jangan menampilkan nilai baru
+sebagai kontak aktif atau terverifikasi sebelum respons ini diterima.
+
+Email dan telepon hanya dapat diganti satu per satu. Perubahan dua kontak
+sekaligus menghasilkan **422**; selesaikan verifikasi pertama sebelum mengirim
+perubahan berikutnya. `resend` mengirim kode baru, sementara `GET` mengembalikan
+tantangan aktif tanpa membocorkan kode. OTP berlaku 10 menit dan maksimal 5
+percobaan. Tangani **401** untuk token kedaluwarsa, **422** untuk validasi/kode
+salah/kontak dipakai, **429** untuk rate limit, dan **503** jika pengiriman OTP
+gagal. Kode OTP tidak pernah dikembalikan di response atau boleh dicatat ke log.
+
+Contoh respons saat `PATCH /api/account` memulai verifikasi:
+
+```json
+{
+  "message": "Kode verifikasi telah dikirim. Kontak lama tetap aktif sampai kode benar.",
+  "status": "verification_required",
+  "type": "email",
+  "destination_masked": "b***@example.com",
+  "expires_in_minutes": 10,
+  "currency": "USD"
+}
+```
+
+Setelah `POST /api/account/contact-verifications/verify` sukses, response
+`200` berisi `status: "verified"` dan `contact` yang memuat email/nomor terbaru
+serta timestamp verifikasinya. Perbarui state profil berdasarkan objek itu,
+bukan berdasarkan nilai form sebelum verifikasi.
 
 **Mata uang yang didukung:** `IDR`, `USD`, `EUR` (cek `ProfileController::switchCurrency`).
 Default akun baru adalah `USD`. Akun yang sudah memiliki preferensi tersimpan

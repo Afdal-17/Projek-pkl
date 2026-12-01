@@ -27,6 +27,7 @@ Salin `.env.example` ke `.env` di server, lalu **wajib** ubah:
 composer install --no-dev --optimize-autoloader
 npm ci && npm run build          # aset Vite (public/build)
 php artisan migrate --force       # termasuk perubahan default mata uang USD dan sessions
+php artisan storage:link          # public/storage untuk avatar dan file publik
 php artisan config:cache
 php artisan route:cache
 php artisan view:cache
@@ -45,6 +46,8 @@ php artisan view:cache
   ulang.
 - **Docroot harus folder `public/`** — jangan pernah menaruh project root di web root
   (`index.php`, `.env`, `storage/` akan terekspos).
+- `php artisan storage:link` harus membuat `public/storage` mengarah ke
+  `storage/app/public`; diperlukan agar avatar yang diunggah dapat ditampilkan.
 - `chmod`/`chown` agar `storage/` dan `bootstrap/cache/` dapat ditulis user web server.
 - **Jangan jalankan `php artisan db:seed` di production** — `DatabaseSeeder` membuat
   akun `admin@finance.test` dengan password `password` (akun demo).

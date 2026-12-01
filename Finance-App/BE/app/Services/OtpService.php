@@ -21,7 +21,7 @@ class OtpService
     /**
      * Buat kode OTP 6 digit (disimpan sebagai hash) dan kembalikan kode plaintext.
      */
-    public function buatKode(User $user): string
+    public function buatKode(User $user, string $channel = 'email'): string
     {
         $kode = (string) random_int(100000, 999999);
 
@@ -29,6 +29,7 @@ class OtpService
             'otp_kode' => Hash::make($kode),
             'otp_expires_at' => now()->addMinutes(self::MASA_BERLAKU_MENIT),
             'otp_attempts' => 0,
+            'otp_channel' => $channel,
         ])->save();
 
         return $kode;
@@ -41,7 +42,7 @@ class OtpService
     {
         abort_if(blank($user->email), 422, 'User tidak memiliki email.');
 
-        $kode = $this->buatKode($user);
+        $kode = $this->buatKode($user, 'email');
 
         try {
             Mail::to($user->email)->send(new KodeVerifikasiMail(
@@ -61,7 +62,7 @@ class OtpService
     {
         abort_if(blank($user->nomor_telepon), 422, 'User tidak memiliki nomor telepon.');
 
-        $kode = $this->buatKode($user);
+        $kode = $this->buatKode($user, 'whatsapp');
 
         $pesan = implode("\n", [
             'Verification Code '.config('app.name', 'Finance App'),

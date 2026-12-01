@@ -195,6 +195,31 @@ class GoogleAndPhoneAuthTest extends TestCase
         $this->assertTrue((bool) $user->fresh()->status);
     }
 
+    public function test_authenticated_web_user_can_link_google_without_replacing_email(): void
+    {
+        $user = User::factory()->create([
+            'email' => 'local-account@example.test',
+            'google_id' => null,
+        ]);
+        $googleUser = Mockery::mock(SocialiteUser::class);
+        $googleUser->shouldReceive('getId')->andReturn('linked-google-subject');
+        $googleUser->shouldReceive('getEmail')->andReturn(null);
+
+        $provider = Mockery::mock('Laravel\Socialite\Two\GoogleProvider');
+        $provider->shouldReceive('redirectUrl')
+            ->with(route('account.google.link.callback'))
+            ->andReturnSelf();
+        $provider->shouldReceive('user')->andReturn($googleUser);
+        Socialite::shouldReceive('driver')->with('google')->andReturn($provider);
+
+        $this->actingAs($user)->get(route('account.google.link.callback'))
+            ->assertRedirect(route('account'))
+            ->assertSessionHas('status', 'google-linked');
+
+        $this->assertSame('local-account@example.test', $user->fresh()->email);
+        $this->assertSame('linked-google-subject', $user->fresh()->google_id);
+    }
+
     public function test_existing_user_can_login_with_google_callback(): void
     {
         config([
