@@ -3,6 +3,7 @@ class AdminUser {
   final String id;
   final String name;
   final String email;
+  final String phone;
   final String? avatar;
   bool isActive;
   final String registeredAt;
@@ -15,6 +16,7 @@ class AdminUser {
     required this.id,
     required this.name,
     required this.email,
+    this.phone = '',
     this.avatar,
     this.isActive = true,
     required this.registeredAt,
@@ -24,10 +26,15 @@ class AdminUser {
     this.banReason,
   });
 
+  String get displayContact => email.isNotEmpty ? email : phone;
+
   factory AdminUser.fromJson(Map<String, dynamic> json) {
     final id = (json['id_user'] ?? json['id'] ?? '').toString();
     final name = (json['nama'] ?? json['name'] ?? 'User').toString();
-    final email = (json['email'] ?? '').toString();
+    final email = (json['email'] ?? '').toString().trim();
+    final phone = (json['nomor_telepon'] ?? json['phone'] ?? json['no_hp'] ?? '')
+        .toString()
+        .trim();
     final avatar = json['avatar_path']?.toString();
     final isActive = json['status'] == true || json['status'] == 1;
     final isVerified = json['email_verified_at'] != null;
@@ -67,6 +74,7 @@ class AdminUser {
       id: id,
       name: name,
       email: email,
+      phone: phone,
       avatar: avatar,
       isActive: isActive,
       registeredAt: registeredAt.isEmpty ? 'Recently' : registeredAt,

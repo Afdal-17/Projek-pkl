@@ -621,6 +621,57 @@ class _AdminUsersScreenState extends State<AdminUsersScreen> {
   }
 
   Widget _buildUserCard(AdminUser u) {
+    final statusPill = Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+      decoration: BoxDecoration(
+        color: u.isBanned
+            ? const Color(0xFFFDECEC)
+            : (u.isActive ? const Color(0xFFE8F7EE) : const Color(0xFFF1F5F9)),
+        borderRadius: BorderRadius.circular(999),
+      ),
+      child: Text(
+        u.isBanned ? 'Banned' : (u.isActive ? 'Active' : 'Inactive'),
+        style: TextStyle(
+          fontSize: 11,
+          fontWeight: FontWeight.w600,
+          color: u.isBanned
+              ? const Color(0xFFDC2626)
+              : (u.isActive ? const Color(0xFF16A34A) : const Color(0xFF64748B)),
+        ),
+      ),
+    );
+
+    final suspendButton = Material(
+      color: const Color(0xFFFFF1F2),
+      borderRadius: BorderRadius.circular(8),
+      child: InkWell(
+        onTap: () => _openSuspendModal(u),
+        borderRadius: BorderRadius.circular(8),
+        child: const Padding(
+          padding: EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                Icons.block_rounded,
+                color: Color(0xFFDC2626),
+                size: 13,
+              ),
+              SizedBox(width: 4),
+              Text(
+                'Suspend',
+                style: TextStyle(
+                  fontSize: 11,
+                  fontWeight: FontWeight.w700,
+                  color: Color(0xFFDC2626),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -645,15 +696,18 @@ class _AdminUsersScreenState extends State<AdminUsersScreen> {
                 ),
               ),
             ),
-            const SizedBox(width: 12),
+            const SizedBox(width: 10),
 
-            // Name & Email
+            // Name & Email/Phone
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
                 children: [
                   Text(
                     u.name,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
                     style: const TextStyle(
                       fontSize: 14,
                       fontWeight: FontWeight.w700,
@@ -661,166 +715,126 @@ class _AdminUsersScreenState extends State<AdminUsersScreen> {
                       height: 1.25,
                     ),
                   ),
-                  const SizedBox(height: 3),
-                  Text(
-                    u.email,
-                    style: const TextStyle(fontSize: 12, color: AppColors.muted),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
+                  if (u.displayContact.isNotEmpty) ...[
+                    const SizedBox(height: 2),
+                    Text(
+                      u.displayContact,
+                      style: const TextStyle(fontSize: 12, color: AppColors.muted),
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ],
                 ],
               ),
             ),
-            const SizedBox(width: 8),
 
-            // Status Pill (Active / Banned / Inactive)
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
-              decoration: BoxDecoration(
-                color: u.isBanned
-                    ? const Color(0xFFFDECEC)
-                    : (u.isActive ? const Color(0xFFE8F7EE) : const Color(0xFFF1F5F9)),
-                borderRadius: BorderRadius.circular(999),
-              ),
-              child: Text(
-                u.isBanned ? 'Banned' : (u.isActive ? 'Active' : 'Inactive'),
-                style: TextStyle(
-                  fontSize: 11,
-                  fontWeight: FontWeight.w600,
-                  color: u.isBanned
-                      ? const Color(0xFFDC2626)
-                      : (u.isActive ? const Color(0xFF16A34A) : const Color(0xFF64748B)),
-                ),
-              ),
-            ),
+            // Badge Banned dibuat sejajar dengan nama akun
+            if (u.isBanned) ...[
+              const SizedBox(width: 8),
+              statusPill,
+            ],
           ],
         ),
+
         const SizedBox(height: 10),
 
-        // Action Buttons Row
+        // Action Buttons
         if (u.isBanned) ...[
-          // Banned state: Unban, Reason, Delete (Image 3 top)
           Row(
             mainAxisAlignment: MainAxisAlignment.end,
             children: [
-              // Unban
-              Material(
-                color: const Color(0xFFE8F7EE),
-                borderRadius: BorderRadius.circular(8),
-                child: InkWell(
-                  onTap: () => _unbanUser(u),
-                  borderRadius: BorderRadius.circular(8),
-                  child: const Padding(
-                    padding: EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                    child: Row(
-                      children: [
-                        Icon(Icons.check_rounded, color: Color(0xFF16A34A), size: 14),
-                        SizedBox(width: 4),
-                        Text(
-                          'Unban',
-                          style: TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w700,
-                            color: Color(0xFF16A34A),
-                          ),
+                  // Unban
+                  Material(
+                    color: const Color(0xFFE8F7EE),
+                    borderRadius: BorderRadius.circular(8),
+                    child: InkWell(
+                      onTap: () => _unbanUser(u),
+                      borderRadius: BorderRadius.circular(8),
+                      child: const Padding(
+                        padding: EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                        child: Row(
+                          children: [
+                            Icon(Icons.check_rounded, color: Color(0xFF16A34A), size: 14),
+                            SizedBox(width: 4),
+                            Text(
+                              'Unban',
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w700,
+                                color: Color(0xFF16A34A),
+                              ),
+                            ),
+                          ],
                         ),
-                      ],
+                      ),
                     ),
                   ),
-                ),
-              ),
-              const SizedBox(width: 8),
+                  const SizedBox(width: 8),
 
-              // Reason
-              Material(
-                color: const Color(0xFFFFF1E6),
-                borderRadius: BorderRadius.circular(8),
-                child: InkWell(
-                  onTap: () => _openReasonModal(u),
-                  borderRadius: BorderRadius.circular(8),
-                  child: const Padding(
-                    padding: EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                    child: Row(
-                      children: [
-                        Icon(Icons.error_outline_rounded, color: Color(0xFFEA580C), size: 14),
-                        SizedBox(width: 4),
-                        Text(
-                          'Reason',
-                          style: TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w700,
-                            color: Color(0xFFEA580C),
-                          ),
+                  // Reason
+                  Material(
+                    color: const Color(0xFFFFF1E6),
+                    borderRadius: BorderRadius.circular(8),
+                    child: InkWell(
+                      onTap: () => _openReasonModal(u),
+                      borderRadius: BorderRadius.circular(8),
+                      child: const Padding(
+                        padding: EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                        child: Row(
+                          children: [
+                            Icon(Icons.error_outline_rounded, color: Color(0xFFEA580C), size: 14),
+                            SizedBox(width: 4),
+                            Text(
+                              'Reason',
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w700,
+                                color: Color(0xFFEA580C),
+                              ),
+                            ),
+                          ],
                         ),
-                      ],
+                      ),
                     ),
                   ),
-                ),
-              ),
-              const SizedBox(width: 8),
+                  const SizedBox(width: 8),
 
-              // Delete
-              Material(
-                color: const Color(0xFFFDECEC),
-                borderRadius: BorderRadius.circular(8),
-                child: InkWell(
-                  onTap: () => _deleteUser(u),
-                  borderRadius: BorderRadius.circular(8),
-                  child: const Padding(
-                    padding: EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                    child: Row(
-                      children: [
-                        Icon(Icons.delete_outline_rounded, color: Color(0xFFDC2626), size: 14),
-                        SizedBox(width: 4),
-                        Text(
-                          'Delete',
-                          style: TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w700,
-                            color: Color(0xFFDC2626),
-                          ),
+                  // Delete
+                  Material(
+                    color: const Color(0xFFFDECEC),
+                    borderRadius: BorderRadius.circular(8),
+                    child: InkWell(
+                      onTap: () => _deleteUser(u),
+                      borderRadius: BorderRadius.circular(8),
+                      child: const Padding(
+                        padding: EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                        child: Row(
+                          children: [
+                            Icon(Icons.delete_outline_rounded, color: Color(0xFFDC2626), size: 14),
+                            SizedBox(width: 4),
+                            Text(
+                              'Delete',
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w700,
+                                color: Color(0xFFDC2626),
+                              ),
+                            ),
+                          ],
                         ),
-                      ],
+                      ),
                     ),
                   ),
-                ),
-              ),
             ],
           ),
         ] else ...[
-          // Normal state: Suspend Button (Image 1 & 2)
-          Align(
-            alignment: Alignment.centerRight,
-            child: Material(
-              color: const Color(0xFFFFF1F2), // bg soft red
-              borderRadius: BorderRadius.circular(8),
-              child: InkWell(
-                onTap: () => _openSuspendModal(u),
-                borderRadius: BorderRadius.circular(8),
-                child: const Padding(
-                  padding: EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(
-                        Icons.block_rounded,
-                        color: Color(0xFFDC2626),
-                        size: 14,
-                      ),
-                      SizedBox(width: 5),
-                      Text(
-                        'Suspend',
-                        style: TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w700,
-                          color: Color(0xFFDC2626),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.end,
+            children: [
+              statusPill,
+              const SizedBox(width: 8),
+              suspendButton,
+            ],
           ),
         ],
       ],

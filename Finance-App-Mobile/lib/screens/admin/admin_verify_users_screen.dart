@@ -217,7 +217,8 @@ class _AdminVerifyUsersScreenState extends State<AdminVerifyUsersScreen> {
                     final filtered = users.where((u) {
                       if (_query.isEmpty) return true;
                       return u.name.toLowerCase().contains(_query) ||
-                          u.email.toLowerCase().contains(_query);
+                          u.email.toLowerCase().contains(_query) ||
+                          u.phone.toLowerCase().contains(_query);
                     }).toList();
 
                     return AppCard(
@@ -280,9 +281,8 @@ class _AdminVerifyUsersScreenState extends State<AdminVerifyUsersScreen> {
                               shrinkWrap: true,
                               physics: const NeverScrollableScrollPhysics(),
                               itemCount: filtered.length,
-                              separatorBuilder: (context, index) => const Divider(
-                                color: Color(0xFFF1F5F9),
-                                height: 24,
+                              separatorBuilder: (context, index) => const SizedBox(
+                                height: 12,
                               ),
                               itemBuilder: (context, i) {
                                 final u = filtered[i];
@@ -304,118 +304,126 @@ class _AdminVerifyUsersScreenState extends State<AdminVerifyUsersScreen> {
   }
 
   Widget _unverifiedUserItem(AdminUser u) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            // Avatar peach
-            Container(
-              width: 38,
-              height: 38,
-              decoration: const BoxDecoration(
-                color: Color(0xFFFFEDD5), // bg-warn-soft di web
-                shape: BoxShape.circle,
-              ),
-              alignment: Alignment.center,
-              child: Text(
-                u.initial.toLowerCase(),
-                style: const TextStyle(
-                  fontSize: 14,
-                  fontWeight: FontWeight.w700,
-                  color: Color(0xFFEA580C), // text-warn
-                ),
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: const Color(0xFFF8FAFC),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: const Color(0xFFE5E7EB)),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.center,
+        children: [
+          // Avatar peach
+          Container(
+            width: 40,
+            height: 40,
+            decoration: const BoxDecoration(
+              color: Color(0xFFFFEDD5),
+              shape: BoxShape.circle,
+            ),
+            alignment: Alignment.center,
+            child: Text(
+              u.initial.toLowerCase(),
+              style: const TextStyle(
+                fontSize: 15,
+                fontWeight: FontWeight.w700,
+                color: Color(0xFFEA580C),
               ),
             ),
-            const SizedBox(width: 12),
+          ),
+          const SizedBox(width: 12),
 
-            // Name
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
+          // Name, Email/Phone & Registered Time tersusun rapat dalam satu blok
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  u.name,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.ink,
+                  ),
+                ),
+                if (u.displayContact.isNotEmpty) ...[
+                  const SizedBox(height: 2),
                   Text(
-                    u.name,
-                    style: const TextStyle(
-                      fontSize: 15,
-                      fontWeight: FontWeight.w700,
-                      color: AppColors.ink,
-                    ),
+                    u.displayContact,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(fontSize: 13, color: AppColors.muted),
                   ),
                 ],
-              ),
-            ),
-
-            // Verify Button
-            Material(
-              color: const Color(0xFFE8F7EE), // bg-income-soft
-              borderRadius: BorderRadius.circular(8),
-              child: InkWell(
-                onTap: () => _confirmVerify(u),
-                borderRadius: BorderRadius.circular(8),
-                child: const Padding(
-                  padding: EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(
-                        Icons.check_rounded,
-                        color: Color(0xFF16A34A),
-                        size: 15,
-                      ),
-                      SizedBox(width: 4),
-                      Text(
-                        'Verify',
-                        style: TextStyle(
+                const SizedBox(height: 4),
+                Row(
+                  children: [
+                    Flexible(
+                      child: Text(
+                        u.registeredDiff,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
                           fontSize: 12,
-                          fontWeight: FontWeight.w700,
-                          color: Color(0xFF16A34A),
+                          fontWeight: FontWeight.w600,
+                          color: Color(0xFF4B5563),
                         ),
                       ),
-                    ],
-                  ),
+                    ),
+                    const Padding(
+                      padding: EdgeInsets.symmetric(horizontal: 5),
+                      child: Text('•', style: TextStyle(color: Color(0xFFCBD5E1))),
+                    ),
+                    Flexible(
+                      child: Text(
+                        u.registeredAt,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(fontSize: 12, color: AppColors.muted),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 10),
+
+          // Verify Button sejajar di tengah kanan
+          Material(
+            color: const Color(0xFFE8F7EE),
+            borderRadius: BorderRadius.circular(8),
+            child: InkWell(
+              onTap: () => _confirmVerify(u),
+              borderRadius: BorderRadius.circular(8),
+              child: const Padding(
+                padding: EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      Icons.check_rounded,
+                      color: Color(0xFF16A34A),
+                      size: 15,
+                    ),
+                    SizedBox(width: 4),
+                    Text(
+                      'Verify',
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w700,
+                        color: Color(0xFF16A34A),
+                      ),
+                    ),
+                  ],
                 ),
               ),
             ),
-          ],
-        ),
-
-        // Email & registered time
-        Padding(
-          padding: const EdgeInsets.only(left: 50, top: 4),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                u.email,
-                style: const TextStyle(fontSize: 13, color: AppColors.muted),
-              ),
-              const SizedBox(height: 6),
-              Row(
-                children: [
-                  Text(
-                    u.registeredDiff,
-                    style: const TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w600,
-                      color: Color(0xFF4B5563),
-                    ),
-                  ),
-                  const Padding(
-                    padding: EdgeInsets.symmetric(horizontal: 6),
-                    child: Text('•', style: TextStyle(color: Color(0xFFCBD5E1))),
-                  ),
-                  Text(
-                    u.registeredAt,
-                    style: const TextStyle(fontSize: 12, color: AppColors.muted),
-                  ),
-                ],
-              ),
-            ],
           ),
-        ),
-      ],
+        ],
+      ),
     );
   }
 }
