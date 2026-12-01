@@ -65,16 +65,15 @@ class _ManageCategoriesScreenState extends State<ManageCategoriesScreen> {
             final type = (typeStr == 'income' || typeStr == 'pemasukan')
                 ? CategoryType.income
                 : CategoryType.expense;
-            final iconKey = map['icon']?.toString();
-            final emoji = map['emoji']?.toString();
+            final resolvedIcon = resolveCategoryIcon(map['icon'], map['emoji']);
             final count = map['count'] is num ? (map['count'] as num).toInt() : 0;
 
             final c = CategoryItem(
               id: id.isNotEmpty ? id : DateTime.now().microsecondsSinceEpoch.toString(),
               name: name,
               type: type,
-              iconKey: iconKey,
-              emoji: emoji,
+              iconKey: resolvedIcon.iconKey,
+              emoji: resolvedIcon.emoji,
             );
             loaded.add(c);
             _counts[c.id] = count;
@@ -640,7 +639,7 @@ class _ManageCategoriesScreenState extends State<ManageCategoriesScreen> {
         color: bg,
         borderRadius: BorderRadius.circular(14),
       ),
-      child: c.emoji != null
+      child: (c.emoji != null && c.emoji!.isNotEmpty)
           ? Text(c.emoji!, style: TextStyle(fontSize: size * 0.5))
           : Icon(
               categoryIcons[c.iconKey]?.icon ?? Icons.category_outlined,

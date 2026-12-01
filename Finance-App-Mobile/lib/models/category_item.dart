@@ -29,6 +29,47 @@ const Map<String, CategoryIcon> categoryIcons = {
   'bell': CategoryIcon(Icons.notifications_none_rounded, 'Bell icon'),
 };
 
+const Map<String, String> _webIconAliases = {
+  'utensils': 'food',
+  'landmark': 'bank',
+  'shopping-bag': 'bag',
+  'smartphone': 'phone',
+  'credit-card': 'wallet',
+  'dollar-sign': 'dollar',
+};
+
+/// Memisahkan field `icon` / `emoji` dari response backend menjadi `(iconKey, emoji)`.
+/// Backend hanya memakai satu field `icon` untuk nama ikon maupun karakter emoji.
+({String? iconKey, String? emoji}) resolveCategoryIcon(
+  dynamic rawIcon,
+  dynamic rawEmoji,
+) {
+  final emojiStr = rawEmoji?.toString().trim();
+  if (emojiStr != null && emojiStr.isNotEmpty && emojiStr != 'null') {
+    return (iconKey: null, emoji: emojiStr);
+  }
+
+  final iconStr = rawIcon?.toString().trim();
+  if (iconStr == null || iconStr.isEmpty || iconStr == 'null') {
+    return (iconKey: null, emoji: null);
+  }
+
+  if (categoryIcons.containsKey(iconStr)) {
+    return (iconKey: iconStr, emoji: null);
+  }
+
+  final alias = _webIconAliases[iconStr.toLowerCase()];
+  if (alias != null) {
+    return (iconKey: alias, emoji: null);
+  }
+
+  if (iconStr.runes.any((r) => r > 127)) {
+    return (iconKey: null, emoji: iconStr);
+  }
+
+  return (iconKey: iconStr, emoji: null);
+}
+
 class CategoryItem {
   const CategoryItem({
     required this.id,

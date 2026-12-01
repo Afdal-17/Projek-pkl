@@ -135,8 +135,7 @@ class _AddTransactionScreenState extends State<AddTransactionScreen> {
             final type = typeStr == 'income'
                 ? CategoryType.income
                 : CategoryType.expense;
-            final iconKey = map['icon']?.toString();
-            final emoji = map['emoji']?.toString();
+            final resolvedIcon = resolveCategoryIcon(map['icon'], map['emoji']);
 
             loadedCats.add(
               CategoryItem(
@@ -145,8 +144,8 @@ class _AddTransactionScreenState extends State<AddTransactionScreen> {
                     : DateTime.now().microsecondsSinceEpoch.toString(),
                 name: name,
                 type: type,
-                iconKey: iconKey,
-                emoji: emoji,
+                iconKey: resolvedIcon.iconKey,
+                emoji: resolvedIcon.emoji,
               ),
             );
           }
