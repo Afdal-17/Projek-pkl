@@ -203,11 +203,11 @@ class GoogleMobileAuthTest extends TestCase
             ->assertJsonPath('user.email', 'mobile@example.test');
     }
 
-    public function test_existing_email_linked_to_another_google_account_is_rejected(): void
+    public function test_google_login_does_not_auto_link_a_matching_local_email(): void
     {
-        User::factory()->create([
+        $user = User::factory()->create([
             'email' => 'mobile@example.test',
-            'google_id' => 'previous-google-sub',
+            'google_id' => null,
             'status' => true,
             'email_verified_at' => now(),
             'otp_verified_at' => now(),
@@ -218,7 +218,46 @@ class GoogleMobileAuthTest extends TestCase
             'mode' => 'login',
         ]);
 
-        $response->assertStatus(409);
+        $response->assertNotFound()
+            ->assertJsonPath('message', 'Google belum tertaut ke akun Finance. Masuk dengan metode akun yang sudah terdaftar lalu hubungkan Google dari pengaturan akun, atau daftar jika belum memiliki akun.');
+
+        $this->assertNull($user->fresh()->google_id);
+    }
+
+    public function test_google_registration_does_not_auto_link_a_matching_local_email(): void
+    {
+        Mail::fake();
+        $user = User::factory()->create([
+            'email' => 'mobile@example.test',
+            'google_id' => null,
+        ]);
+
+        $this->postJson('/api/auth/google', [
+            'id_token' => $this->makeToken(),
+            'mode' => 'register',
+        ])->assertConflict()
+            ->assertJsonPath('message', 'Email Google ini tidak dapat digunakan untuk membuat akun baru. Masuk dengan metode akun yang sudah terdaftar, lalu hubungkan Google dari pengaturan akun.');
+
+        $this->assertNull($user->fresh()->google_id);
+        Mail::assertNothingSent();
+    }
+
+    public function test_google_login_does_not_replace_an_existing_google_link_by_email(): void
+    {
+        $user = User::factory()->create([
+            'email' => 'mobile@example.test',
+            'google_id' => 'previous-google-sub',
+            'status' => true,
+            'email_verified_at' => now(),
+            'otp_verified_at' => now(),
+        ]);
+
+        $this->postJson('/api/auth/google', [
+            'id_token' => $this->makeToken(),
+            'mode' => 'login',
+        ])->assertNotFound();
+
+        $this->assertSame('previous-google-sub', $user->fresh()->google_id);
     }
 
     public function test_register_creates_pending_user_and_sends_otp(): void

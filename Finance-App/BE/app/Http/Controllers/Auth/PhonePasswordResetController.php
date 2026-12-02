@@ -65,7 +65,7 @@ class PhonePasswordResetController extends Controller
 
         $user = $this->findUserByPhone($validated['phone']);
 
-        if (! $user || ! $user->otp_verified_at || ! $user->nomor_telepon_verified_at || $user->usesGoogleSignIn()) {
+        if (! $user || ! $user->otp_verified_at || $user->usesGoogleSignIn()) {
             return $sukses();
         }
 
@@ -129,7 +129,6 @@ class PhonePasswordResetController extends Controller
         if (
             ! $user
             || ! $user->otp_verified_at
-            || ! $user->nomor_telepon_verified_at
             || $user->usesGoogleSignIn()
             || (int) ($otpRecord['user_id'] ?? 0) !== $user->id_user
             || ! is_string($hashedOtp)
@@ -147,6 +146,10 @@ class PhonePasswordResetController extends Controller
             }
 
             return $this->invalidCode();
+        }
+
+        if (! $user->nomor_telepon_verified_at) {
+            $user->forceFill(['nomor_telepon_verified_at' => now()])->save();
         }
 
         $resetToken = Str::random(64);

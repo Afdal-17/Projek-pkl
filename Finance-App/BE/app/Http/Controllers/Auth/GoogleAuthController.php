@@ -58,12 +58,17 @@ class GoogleAuthController extends Controller
         $mode = session()->pull('google_auth_mode', 'login');
 
         $email = $googleUser->getEmail();
+        $email = \is_string($email) && trim($email) !== '' ? mb_strtolower(trim($email)) : null;
         $googleId = $googleUser->getId();
 
         $user = User::where('google_id', $googleId)->first();
+        $emailOwner = $email
+            ? User::query()->whereRaw('LOWER(email) = ?', [$email])->first()
+            : null;
 
-        if (! $user && ! empty($email)) {
-            $user = User::where('email', $email)->first();
+        if (! $user && $emailOwner) {
+            return redirect()->route('login')
+                ->with('error', 'Akun Google ini belum tertaut. Masuk dengan metode akun yang sudah terdaftar, lalu hubungkan Google dari halaman akun.');
         }
 
         // Jika user mencoba LOGIN dengan Google tetapi belum memiliki akun
@@ -172,8 +177,7 @@ class GoogleAuthController extends Controller
         Request $request,
         GoogleIdTokenVerifier $verifier,
         AccountContactVerificationService $contactVerification,
-    ): JsonResponse
-    {
+    ): JsonResponse {
         $validated = $request->validate([
             'id_token' => ['required', 'string', 'max:8192'],
             'mode' => ['required', 'in:login,register'],
@@ -220,15 +224,18 @@ class GoogleAuthController extends Controller
         }
 
         $user = User::where('google_id', $googleId)->first();
-        if (! $user) {
-            $user = User::where('email', $email)->first();
-        }
 
         if (! $user) {
             if ($validated['mode'] === 'login') {
                 return response()->json([
-                    'message' => 'Akun tidak ditemukan. Silakan melakukan registrasi terlebih dahulu.',
+                    'message' => 'Google belum tertaut ke akun Finance. Masuk dengan metode akun yang sudah terdaftar lalu hubungkan Google dari pengaturan akun, atau daftar jika belum memiliki akun.',
                 ], 404);
+            }
+
+            if (User::query()->whereRaw('LOWER(email) = ?', [$email])->exists()) {
+                return response()->json([
+                    'message' => 'Email Google ini tidak dapat digunakan untuk membuat akun baru. Masuk dengan metode akun yang sudah terdaftar, lalu hubungkan Google dari pengaturan akun.',
+                ], 409);
             }
 
             $contactVerification->assertAvailableForRegistration('email', $email);
@@ -258,17 +265,6 @@ class GoogleAuthController extends Controller
                 ], 409);
             }
 
-            if ($user->google_id !== null && ! hash_equals($user->google_id, $googleId)) {
-                return response()->json([
-                    'message' => 'Akun ini sudah terhubung ke akun Google lain.',
-                ], 409);
-            }
-
-            if ($user->google_id === null) {
-                $user->google_id = $googleId;
-                $user->save();
-            }
-
             try {
                 app(OtpService::class)->kirim($user);
             } catch (OtpDeliveryException $e) {
@@ -286,27 +282,6 @@ class GoogleAuthController extends Controller
                 'user_id' => $user->id_user,
                 'email' => $user->email,
             ], 201);
-        }
-
-        if ($user->google_id !== null && ! hash_equals($user->google_id, $googleId)) {
-            return response()->json([
-                'message' => 'Akun ini sudah terhubung ke akun Google lain.',
-            ], 409);
-        }
-
-        if ($user->google_id === null) {
-            try {
-                $user->google_id = $googleId;
-                $user->save();
-            } catch (QueryException $e) {
-                if (User::where('google_id', $googleId)->exists()) {
-                    return response()->json([
-                        'message' => 'Akun Google sudah terhubung ke akun lain.',
-                    ], 409);
-                }
-
-                throw $e;
-            }
         }
 
         if ($avatarPath && ! $user->avatar_path) {

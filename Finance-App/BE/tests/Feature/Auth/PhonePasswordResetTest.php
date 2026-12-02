@@ -145,10 +145,10 @@ class PhonePasswordResetTest extends TestCase
         Http::assertNothingSent();
     }
 
-    public function test_phone_reset_requires_verification_of_the_current_phone_number(): void
+    public function test_legacy_unverified_phone_is_verified_by_reset_otp_before_password_reset(): void
     {
         $this->aktifkanFonnte();
-        $this->buatUserTelepon([
+        $user = $this->buatUserTelepon([
             'nomor_telepon_verified_at' => null,
         ]);
 
@@ -156,7 +156,30 @@ class PhonePasswordResetTest extends TestCase
             'phone' => '081234567890',
         ])->assertOk();
 
-        Http::assertNothingSent();
+        $code = $this->kodeYangDikirim();
+        $this->assertMatchesRegularExpression('/^\d{6}$/', $code);
+
+        $this->postJson('/api/forgot-password/phone/verify', [
+            'phone' => '081234567890',
+            'code' => '000000',
+        ])->assertUnprocessable();
+        $this->assertNull($user->fresh()->nomor_telepon_verified_at);
+
+        $verification = $this->postJson('/api/forgot-password/phone/verify', [
+            'phone' => '081234567890',
+            'code' => $code,
+        ])->assertOk()->assertJsonStructure(['reset_token']);
+
+        $this->assertNotNull($user->fresh()->nomor_telepon_verified_at);
+
+        $this->postJson('/api/reset-password/phone', [
+            'phone' => '081234567890',
+            'reset_token' => $verification->json('reset_token'),
+            'password' => 'new-password-123',
+            'password_confirmation' => 'new-password-123',
+        ])->assertOk();
+
+        $this->assertTrue(Hash::check('new-password-123', $user->fresh()->password));
     }
 
     public function test_phone_recovery_rejects_wrong_code_after_five_attempts(): void

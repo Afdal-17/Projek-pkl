@@ -274,13 +274,18 @@ dipakai sebagai bukti identitas.
 
 | `mode` | Akun belum ada di DB | Akun sudah ada |
 |---|---|---|
-| `login` | **404** `"Akun tidak ditemukan. Silakan melakukan registrasi terlebih dahulu."` | Login → 200 + token |
-| `register` | Akun dibuat nonaktif; OTP dikirim → 201 (`user_id`, `email`) | Jika akun aktif dan terhubung ke Google yang sama, login → 200 + token |
+| `login` | **404** jika Google ID belum tertaut, meskipun email token sama dengan akun lokal | Google ID yang sama dan akun aktif → 200 + token |
+| `register` | Jika Google ID belum tertaut dan email belum dipakai, akun dibuat pending; OTP → 201 (`user_id`, `email`) | Google ID yang sama → 200 + token |
 
-Jika akun sudah terhubung ke Google ID berbeda, API mengembalikan **409** dan
-tidak mengganti tautan akun. Akun yang belum menyelesaikan OTP mengembalikan
-**409** dengan `user_id` dan `email`; lanjutkan melalui endpoint verifikasi atau
-kirim ulang OTP.
+Backend tidak mencari atau menautkan akun berdasarkan kesamaan email saat login.
+Jika email Google sudah digunakan akun lokal/Google lain yang belum tertaut ke
+Google ID tersebut, `mode: "register"` membalas **409** tanpa membuat akun atau
+mengirim OTP. User harus login dengan metode lamanya, lalu menautkan Google
+secara eksplisit dari halaman Akun melalui `POST /api/account/google/link`.
+Endpoint link memerlukan Bearer token akun yang sedang login dan ID token
+Google; konflik identitas/email dengan akun lain ditolak. Akun yang belum
+menyelesaikan OTP registrasi membalas **409** dengan `user_id` dan `email`;
+lanjutkan melalui endpoint verifikasi atau kirim ulang OTP.
 
 **Sukses → 200**
 
@@ -323,8 +328,8 @@ kembali melalui `POST /api/register/resend-otp`.
 |---|---|
 | 401 | ID token tidak valid atau kedaluwarsa |
 | 403 | Akun diblokir atau tidak aktif |
-| 404 | Akun belum terdaftar dalam mode `login` |
-| 409 | Tautan Google bertentangan atau verifikasi OTP belum selesai |
+| 404 | Google ID belum tertaut dalam mode `login`, termasuk jika emailnya cocok dengan akun lokal |
+| 409 | Email sudah dipakai akun lain saat `register`, atau verifikasi OTP belum selesai |
 | 422 | Request tidak valid, termasuk `id_token` atau `mode` yang hilang |
 | 503 | Kunci Google atau layanan verifikasi/OTP sementara tidak tersedia |
 | 429 | Batas request tercapai (maksimal 10 request per menit per IP) |
@@ -467,9 +472,10 @@ Jangan mencetak OTP, password, `id_token`, atau token pemulihan ke log.
 
 ### 3e. Pemulihan Password dengan Nomor Telepon (OTP WhatsApp)
 
-Alur ini ditujukan untuk akun password lokal yang nomor teleponnya sudah
-terverifikasi dan dapat menerima WhatsApp. Akun yang terhubung ke Google harus
-masuk dengan Google. Pemulihan nomor telepon tersedia melalui API dan form web.
+Alur ini ditujukan untuk akun password lokal yang sudah menyelesaikan verifikasi
+akun dan dapat menerima WhatsApp. Akun Google-only harus masuk dengan Google.
+Nomor lama yang belum memiliki timestamp verifikasi tetap dapat dipulihkan:
+nomor akan ditandai terverifikasi setelah OTP pemulihan benar.
 
 #### Tahap 1 — Minta kode OTP
 
@@ -1530,7 +1536,7 @@ Sebelum laporan "sudah terhubung", pastikan semua tercentang:
 - [ ] `401` pada endpoint terproteksi → hapus Sanctum token dan paksa login ulang
 - [ ] `401` pada `/api/auth/google` → ulangi Google Sign-In; jangan menganggap ini token Sanctum
 - [ ] `403` → tampilkan pesan banned / non-aktif
-- [ ] `409` pada `/api/auth/google` → lanjutkan OTP atau tampilkan konflik tautan Google
+- [ ] `409` pada `/api/auth/google` → lanjutkan OTP atau arahkan ke login metode lama dan penautan Google eksplisit
 - [ ] `422` → tampilkan isi `errors`
 - [ ] `429` → batasi pengiriman ulang dan minta pengguna menunggu sebelum mencoba lagi
 - [ ] `500` → laporkan ke backend (kemungkinan bug)
@@ -1557,8 +1563,8 @@ Sebelum laporan "sudah terhubung", pastikan semua tercentang:
 | **401** pada endpoint terproteksi | Sanctum token tidak terkirim / stale | Login ulang, cek header `Authorization` |
 | **419** | Base URL tanpa `/api` atau cookie session | Tambah `/api`, pakai token bukan session |
 | **401** di `/api/auth/google` | ID token invalid/kedaluwarsa atau audience salah | Ulangi Google Sign-In dan pastikan `serverClientId` memakai Web Client ID dari project yang benar |
-| **404** di `/api/auth/google` | `mode=login` tetapi akun belum terdaftar | Arahkan pengguna ke registrasi |
-| **409** di `/api/auth/google` | OTP belum selesai atau akun tertaut ke Google ID lain | Lanjutkan verifikasi OTP atau minta bantuan untuk penautan akun |
+| **404** di `/api/auth/google` | `mode=login`, tetapi Google ID belum tertaut (termasuk email lokal yang sama) | Jika sudah punya akun, login dengan metode lama lalu tautkan Google dari Pengaturan Akun; jika belum, daftar |
+| **409** di `/api/auth/google` | Email sudah dipakai saat register Google, atau OTP belum selesai | Untuk konflik email, login dengan metode lama lalu tautkan Google; untuk OTP, lanjutkan verifikasi |
 | **409** di `/api/forgot-password` | Email terkait akun Google | Arahkan ke Google Sign-In; tidak ada OTP reset |
 | **503** di `/api/forgot-password` | Pengiriman OTP email gagal | Tampilkan gagal kirim dan minta mencoba lagi nanti |
 | **422** di `/api/reset-password` | OTP salah/kedaluwarsa, batas percobaan, atau validasi password | Tampilkan `message`/`errors`, jangan retry otomatis |

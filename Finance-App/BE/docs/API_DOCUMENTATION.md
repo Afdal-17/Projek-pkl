@@ -170,8 +170,11 @@ POST /api/reset-password/phone
 ```
 
 Kode OTP berlaku 10 menit, maksimal 5 percobaan, dan token pemulihan hanya
-berlaku 10 menit serta hanya dapat digunakan sekali. Permintaan kode hanya
-tersedia untuk nomor akun yang sudah terverifikasi dan tidak tertaut ke Google.
+berlaku 10 menit serta hanya dapat digunakan sekali. Permintaan kode tersedia
+untuk akun password lokal yang sudah menyelesaikan verifikasi akun dan tidak
+tertaut ke Google. Nomor akun lama yang timestamp verifikasinya kosong dapat
+diverifikasi saat proses pemulihan: timestamp baru disimpan hanya setelah OTP
+yang dikirim ke nomor tersebut berhasil dimasukkan.
 Endpoint permintaan selalu memberi respons generik; pastikan `FONNTE_TOKEN`
 telah dikonfigurasi agar WhatsApp dapat menerima pesan. Form web juga mendukung
 pemulihan melalui nomor telepon/WhatsApp.
@@ -209,6 +212,32 @@ membalas `422`.
 | PATCH | `/account/currency` | Ganti mata uang tampilan (`IDR`/`USD`/`EUR`) |
 | POST | `/account/avatar` | Upload avatar (multipart `avatar`, jpg/png maks 2 MB) |
 | DELETE | `/account/avatar` | Hapus avatar → **204** |
+
+### Login Google dan penautan akun adalah alur terpisah
+
+Google account chooser dapat menampilkan akun Google di perangkat walaupun
+belum terdaftar di Finance. Setelah pilihan dibuat, `POST /api/auth/google`
+memverifikasi ID token dan mencari akun **hanya berdasarkan Google ID (`sub`)**.
+Jika tidak ada tautan, mode `login` membalas **404**—email yang sama dengan
+akun lokal tidak otomatis memberi akses atau menautkan akun.
+
+Mode `register` membuat akun baru hanya jika email belum dipakai akun Finance.
+Jika email sudah dipakai akun lokal atau Google lain yang belum tertaut ke ID
+tersebut, API membalas **409** dan tidak membuat akun, mengirim OTP, atau
+mengubah tautan. User harus masuk dengan metode lamanya terlebih dahulu, lalu
+menautkan Google dari halaman Akun melalui `POST /api/account/google/link`
+dengan Bearer token Sanctum dan ID token Google yang baru diverifikasi.
+Penautan ditolak jika identitas Google atau emailnya sudah dimiliki akun lain.
+
+Dengan demikian, login Google hanya membuka akun yang Google ID-nya sudah
+tertaut; login/register Google tidak pernah menggabungkan akun berdasarkan
+kesamaan email.
+
+Untuk login/registrasi Google web, aturan identitasnya sama: callback Socialite
+mencari Google ID yang sudah tertaut. Jika email Google cocok dengan akun Finance
+yang belum tertaut, web meminta user masuk dengan metode lamanya terlebih dahulu
+dan menautkan Google dari halaman Akun. Email yang cocok saja tidak membuat user
+login atau mengirim OTP registrasi.
 
 Registrasi email maupun telepon tidak memberikan token sebelum OTP berhasil
 diverifikasi. Pengiriman OTP melalui WhatsApp menggunakan pesan berbahasa Inggris.
@@ -292,12 +321,11 @@ dari endpoint login/register publik `/api/auth/google`.
 Respons API mengembalikan `status: "linked"`, `"relinked"`, atau `"already_linked"`
 sesuai hasil penautan.
 
-Pemulihan password melalui WhatsApp hanya tersedia setelah nomor telepon akun
-tercatat terverifikasi (`nomor_telepon_verified_at`). Migrasi tidak menganggap
-nomor lama sudah terverifikasi karena riwayat OTP lama tidak mencatat kanal
-secara andal. Pengguna lama yang timestamp-nya kosong perlu login dengan metode
-yang masih aktif, lalu verifikasi ulang nomor dari pengaturan akun sebelum dapat
-menggunakan pemulihan lewat telepon.
+Pemulihan password WhatsApp memerlukan akun yang sudah menyelesaikan verifikasi
+akun dan bukan akun Google-only. Untuk nomor lama dengan
+`nomor_telepon_verified_at` kosong, OTP pemulihan dikirim ke nomor yang tercatat;
+nomor baru ditandai terverifikasi hanya setelah kode benar. Kode salah atau
+kedaluwarsa tidak mengubah status verifikasi nomor.
 
 > Tidak ada field `password` di endpoint ini — ubah password lewat halaman web Breeze.
 > Mata uang dasar aplikasi dan default akun baru adalah USD. Nominal yang

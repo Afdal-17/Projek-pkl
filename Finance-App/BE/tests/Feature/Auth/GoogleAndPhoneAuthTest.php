@@ -255,4 +255,51 @@ class GoogleAndPhoneAuthTest extends TestCase
         $this->assertAuthenticatedAs($existingUser);
         $response->assertRedirect(route('user.dashboard'));
     }
+
+    public function test_google_callback_does_not_auto_link_a_matching_local_email(): void
+    {
+        $localUser = User::factory()->create([
+            'email' => 'local-account@example.test',
+            'google_id' => null,
+        ]);
+        $abstractUser = Mockery::mock(SocialiteUser::class);
+        $abstractUser->shouldReceive('getId')->andReturn('unlinked-google-sub');
+        $abstractUser->shouldReceive('getEmail')->andReturn('local-account@example.test');
+
+        $provider = Mockery::mock('Laravel\Socialite\Two\GoogleProvider');
+        $provider->shouldReceive('user')->andReturn($abstractUser);
+        Socialite::shouldReceive('driver')->with('google')->andReturn($provider);
+
+        $this->withSession(['google_auth_mode' => 'login'])
+            ->get(route('auth.google.callback'))
+            ->assertRedirect(route('login'))
+            ->assertSessionHas('error');
+
+        $this->assertGuest();
+        $this->assertNull($localUser->fresh()->google_id);
+    }
+
+    public function test_google_registration_callback_does_not_create_account_for_existing_local_email(): void
+    {
+        $localUser = User::factory()->create([
+            'email' => 'local-account@example.test',
+            'google_id' => null,
+        ]);
+        $abstractUser = Mockery::mock(SocialiteUser::class);
+        $abstractUser->shouldReceive('getId')->andReturn('unlinked-google-sub');
+        $abstractUser->shouldReceive('getEmail')->andReturn('local-account@example.test');
+
+        $provider = Mockery::mock('Laravel\Socialite\Two\GoogleProvider');
+        $provider->shouldReceive('user')->andReturn($abstractUser);
+        Socialite::shouldReceive('driver')->with('google')->andReturn($provider);
+
+        $this->withSession(['google_auth_mode' => 'register'])
+            ->get(route('auth.google.callback'))
+            ->assertRedirect(route('login'))
+            ->assertSessionHas('error');
+
+        $this->assertGuest();
+        $this->assertNull($localUser->fresh()->google_id);
+        $this->assertSame(1, User::count());
+    }
 }
