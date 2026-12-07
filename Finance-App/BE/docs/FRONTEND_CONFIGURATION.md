@@ -63,19 +63,18 @@ Backend Finance App **menyimpan seluruh data keuangan dalam USD** sebagai *base 
 | `PUT` | `/api/password` | Mengganti password akun (wajib login) | **Wajib Bearer Token** |
 | `POST` | `/api/logout` | Logout (menghapus token Sanctum di database) | **Wajib Bearer Token** |
 
-### Login Google dan menautkan Google
+### Login Google tanpa penautan akun
 
 Google account chooser dapat menampilkan akun Google di perangkat yang belum
 terdaftar di Finance. Setelah pilihan dibuat, backend memeriksa ID token dan
-mencari Google ID yang sudah tertaut. `mode: "login"` tidak masuk ke akun lokal
-hanya karena email Google sama; jika Google belum tertaut, API membalas `404`.
+mencari Google ID yang sudah terdaftar. `mode: "login"` tidak masuk ke akun lokal
+hanya karena email Google sama; jika Google belum terdaftar di Finance, API
+membalas `404`.
 
-Jika pengguna ingin memakai Google untuk akun lokal yang sudah ada, ia harus
-masuk dengan metode akun tersebut terlebih dahulu, lalu menautkan Google dari
-Pengaturan Akun memakai `POST /api/account/google/link` dan Bearer token. Jika
-email Google sudah dipakai akun Finance lain, `mode: "register"` membalas `409`
-tanpa mengirim OTP atau membuat tautan. Tampilkan pesan agar pengguna masuk
-dengan metode lamanya lalu tautkan Google dari Pengaturan Akun. Jangan
+Jika email Google sudah dipakai akun Finance lain, `mode: "register"` membalas
+`409` tanpa mengirim OTP atau menautkan akun. Minta pengguna masuk dengan metode
+akun yang sudah ada. Penautan dan penggantian Google tidak tersedia. Google
+login/register tetap tersedia untuk akun Google yang berdiri sendiri; jangan
 menggabungkan akun hanya berdasarkan email dan jangan menyimpan token sebelum
 registrasi Google menyelesaikan OTP.
 

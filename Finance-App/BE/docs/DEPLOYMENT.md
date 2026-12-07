@@ -105,10 +105,9 @@ server. Jangan menonaktifkannya untuk production.
       `login_method: "google"`; web harus mengarahkan pengguna ke Google Sign-In.
 - [ ] Uji Google ID baru dengan email yang cocok dengan akun lokal:
       login membalas `404`, registrasi membalas `409`, dan `google_id` akun lokal
-      tetap tidak berubah sampai user login lalu menautkan Google dari Pengaturan Akun.
-- [ ] Uji callback Google web dengan email akun lokal yang belum tertaut:
-      tidak ada login/penautan otomatis; web meminta user masuk dengan metode
-      lama lalu menautkan Google dari halaman Akun.
+      tetap tidak berubah; penautan Google tidak tersedia.
+- [ ] Pastikan endpoint web dan API untuk link/relink Google sudah tidak
+      terdaftar, sementara login Google untuk `google_id` lama masih berfungsi.
 - [ ] Uji email lokal → OTP diterima, kedaluwarsa setelah 10 menit, percobaan
       salah berhenti setelah 5 kali, dan OTP yang benar dapat mengubah password.
 - [ ] Uji akun lokal berbasis nomor → OTP WhatsApp dapat dipakai untuk reset,

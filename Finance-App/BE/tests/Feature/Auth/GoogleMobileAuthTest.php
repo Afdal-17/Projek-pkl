@@ -364,80 +364,19 @@ class GoogleMobileAuthTest extends TestCase
         ])->assertTooManyRequests();
     }
 
-    public function test_authenticated_user_can_link_google_without_changing_primary_email(): void
+    public function test_google_account_link_endpoint_is_removed_without_changing_existing_links(): void
     {
         $user = User::factory()->create([
             'email' => 'local-account@example.test',
-            'google_id' => null,
+            'google_id' => 'existing-google-sub',
         ]);
         Sanctum::actingAs($user);
 
         $this->postJson('/api/account/google/link', [
-            'id_token' => $this->makeToken([
-                'email' => 'different-google-email@example.test',
-                'sub' => 'new-google-sub',
-            ]),
-        ])->assertOk()
-            ->assertJsonPath('status', 'linked')
-            ->assertJsonPath('google_id', 'new-google-sub');
+            'id_token' => 'unused-token',
+        ])->assertNotFound();
 
-        $this->assertSame('local-account@example.test', $user->fresh()->email);
-        $this->assertSame('new-google-sub', $user->fresh()->google_id);
-    }
-
-    public function test_authenticated_user_can_replace_google_identity_after_verifying_new_id_token(): void
-    {
-        $user = User::factory()->create([
-            'email' => 'local-account@example.test',
-            'google_id' => 'old-google-sub',
-        ]);
-        Sanctum::actingAs($user);
-
-        $this->postJson('/api/account/google/link', [
-            'id_token' => $this->makeToken([
-                'email' => 'different-google-email@example.test',
-                'sub' => 'replacement-google-sub',
-            ]),
-        ])->assertOk()
-            ->assertJsonPath('status', 'relinked')
-            ->assertJsonPath('google_id', 'replacement-google-sub');
-
-        $this->assertSame('local-account@example.test', $user->fresh()->email);
-        $this->assertSame('replacement-google-sub', $user->fresh()->google_id);
-        $this->assertDatabaseMissing('user', ['google_id' => 'old-google-sub']);
-    }
-
-    public function test_google_account_linking_rejects_google_identity_owned_by_another_user(): void
-    {
-        User::factory()->create(['google_id' => 'google-sub-123']);
-        $user = User::factory()->create(['google_id' => null]);
-        Sanctum::actingAs($user);
-
-        $this->postJson('/api/account/google/link', [
-            'id_token' => $this->makeToken(),
-        ])->assertConflict();
-
-        $this->assertNull($user->fresh()->google_id);
-    }
-
-    public function test_google_account_linking_rejects_email_owned_by_another_user(): void
-    {
-        User::factory()->create(['email' => 'mobile@example.test']);
-        $user = User::factory()->create(['email' => 'local-account@example.test']);
-        Sanctum::actingAs($user);
-
-        $this->postJson('/api/account/google/link', [
-            'id_token' => $this->makeToken(),
-        ])->assertConflict();
-
-        $this->assertNull($user->fresh()->google_id);
-    }
-
-    public function test_google_account_linking_requires_authentication(): void
-    {
-        $this->postJson('/api/account/google/link', [
-            'id_token' => $this->makeToken(),
-        ])->assertUnauthorized();
+        $this->assertSame('existing-google-sub', $user->fresh()->google_id);
     }
 
     public function test_database_rejects_duplicate_google_ids(): void

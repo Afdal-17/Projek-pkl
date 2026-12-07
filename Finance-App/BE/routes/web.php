@@ -2,7 +2,6 @@
 
 use App\Http\Controllers\AdminController;
 use App\Http\Controllers\AccountContactVerificationController;
-use App\Http\Controllers\Auth\GoogleAccountLinkController;
 use App\Http\Controllers\DompetController;
 use App\Http\Controllers\KategoriController;
 use App\Http\Controllers\NotifikasiController;
@@ -83,10 +82,6 @@ Route::middleware('auth')->group(function () {
     Route::post('/account/contact-verifications/verify', [AccountContactVerificationController::class, 'verify'])
         ->middleware('throttle:10,1')
         ->name('account.contact-verifications.verify');
-    Route::get('/account/google/link', [GoogleAccountLinkController::class, 'redirectToGoogle'])
-        ->name('account.google.link');
-    Route::get('/account/google/link/callback', [GoogleAccountLinkController::class, 'handleGoogleCallback'])
-        ->name('account.google.link.callback');
     Route::patch('/account/currency', [ProfileController::class, 'switchCurrency'])->name('account.currency.switch');
     Route::post('/account/avatar', [ProfileController::class, 'updateAvatar'])->name('account.avatar.update');
     Route::delete('/account/avatar', [ProfileController::class, 'deleteAvatar'])->name('account.avatar.destroy');

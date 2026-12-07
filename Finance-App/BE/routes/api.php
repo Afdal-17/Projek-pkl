@@ -5,7 +5,6 @@ use Illuminate\Support\Facades\Route;
 use App\Http\Controllers\AccountContactVerificationController;
 use App\Http\Controllers\Auth\AuthenticatedSessionController;
 use App\Http\Controllers\Auth\GoogleAuthController;
-use App\Http\Controllers\Auth\GoogleAccountLinkController;
 use App\Http\Controllers\Auth\NewPasswordController;
 use App\Http\Controllers\Auth\PasswordController;
 use App\Http\Controllers\Auth\PasswordResetLinkController;
@@ -62,8 +61,6 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::post('/account/contact-verifications/resend', [AccountContactVerificationController::class, 'resend'])
         ->middleware('throttle:5,1');
     Route::post('/account/contact-verifications/verify', [AccountContactVerificationController::class, 'verify'])
-        ->middleware('throttle:10,1');
-    Route::post('/account/google/link', [GoogleAccountLinkController::class, 'linkApi'])
         ->middleware('throttle:10,1');
     Route::patch('/account/currency', [ProfileController::class, 'switchCurrency']);
     Route::post('/account/avatar', [ProfileController::class, 'updateAvatar']);

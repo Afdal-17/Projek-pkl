@@ -243,15 +243,17 @@ class PhonePasswordResetTest extends TestCase
         ])->assertUnprocessable();
     }
 
-    public function test_failed_whatsapp_delivery_does_not_leave_a_usable_code(): void
+    public function test_failed_whatsapp_delivery_allows_an_immediate_retry(): void
     {
         config(['services.fonnte.token' => 'token-tes-fonnte']);
-        Http::fake([
-            'api.fonnte.com/*' => Http::response([
-                'status' => false,
-                'reason' => 'target invalid',
-            ]),
-        ]);
+        $attempts = 0;
+        Http::fake(function () use (&$attempts) {
+            $attempts++;
+
+            return Http::response($attempts === 1
+                ? ['status' => false, 'reason' => 'temporary delivery failure']
+                : ['status' => true, 'detail' => 'success']);
+        });
         $user = $this->buatUserTelepon();
         $phoneKey = hash('sha256', '6281234567890');
 
@@ -260,6 +262,14 @@ class PhonePasswordResetTest extends TestCase
         ])->assertOk();
 
         $this->assertNull(Cache::store('array')->get('phone-password-reset:otp:'.$phoneKey));
+        $this->assertNull(Cache::store('array')->get('phone-password-reset:throttle:'.$phoneKey));
+
+        $this->postJson('/api/forgot-password/phone', [
+            'phone' => $user->nomor_telepon,
+        ])->assertOk();
+
+        $this->assertNotNull(Cache::store('array')->get('phone-password-reset:otp:'.$phoneKey));
+        $this->assertSame(2, $attempts);
     }
 
     public function test_fonnte_not_configured_does_not_create_a_recovery_code(): void
@@ -273,6 +283,7 @@ class PhonePasswordResetTest extends TestCase
         ])->assertOk();
 
         $this->assertNull(Cache::store('array')->get('phone-password-reset:otp:'.$phoneKey));
+        $this->assertNull(Cache::store('array')->get('phone-password-reset:throttle:'.$phoneKey));
         Http::assertNothingSent();
     }
 

@@ -60,12 +60,32 @@ class PhonePasswordResetController extends Controller
         ]);
 
         if (! $cache->add($throttleKey, true, now()->addSeconds(60))) {
+            Log::info('Phone password reset request was throttled.');
+
             return $sukses();
         }
 
         $user = $this->findUserByPhone($validated['phone']);
 
-        if (! $user || ! $user->otp_verified_at || $user->usesGoogleSignIn()) {
+        if (! $user) {
+            Log::info('Phone password reset request skipped: no unique matching account.');
+
+            return $sukses();
+        }
+
+        if (! $user->otp_verified_at) {
+            Log::info('Phone password reset request skipped: account verification is incomplete.', [
+                'user_id' => $user->id_user,
+            ]);
+
+            return $sukses();
+        }
+
+        if ($user->usesGoogleSignIn()) {
+            Log::info('Phone password reset request skipped: account uses Google sign-in.', [
+                'user_id' => $user->id_user,
+            ]);
+
             return $sukses();
         }
 
@@ -73,6 +93,7 @@ class PhonePasswordResetController extends Controller
             Log::error('Phone password reset is unavailable because Fonnte is not configured.', [
                 'user_id' => $user->id_user,
             ]);
+            $cache->forget($throttleKey);
 
             return $sukses();
         }
@@ -101,9 +122,13 @@ class PhonePasswordResetController extends Controller
                     "If you didn't request a password reset, please ignore this message.",
                 ]),
             );
+            Log::info('Phone password reset message was accepted by Fonnte.', [
+                'user_id' => $user->id_user,
+            ]);
         } catch (Throwable $e) {
             $cache->forget($otpKey);
             $cache->forget($attemptsKey);
+            $cache->forget($throttleKey);
             report($e);
         }
 

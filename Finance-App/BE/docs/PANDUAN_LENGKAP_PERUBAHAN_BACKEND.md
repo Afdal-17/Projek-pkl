@@ -14,10 +14,10 @@ dan tidak sedang diblokir.
 
 Alur OAuth web Socialite tetap memakai `GOOGLE_CLIENT_ID`,
 `GOOGLE_CLIENT_SECRET`, dan `GOOGLE_REDIRECT_URI` seperti sebelumnya.
-Callback web juga hanya login dengan Google ID yang sudah tertaut. Email yang
-cocok dengan akun lokal tidak menautkan atau mengautentikasi akun otomatis;
-pengguna harus login dengan metode lamanya lalu menautkan Google dari halaman
-Akun.
+Callback web juga hanya login dengan Google ID yang sudah terdaftar. Email yang
+cocok dengan akun lokal tidak menautkan atau mengautentikasi akun otomatis.
+Penautan dan penggantian Google ke akun lokal telah dinonaktifkan; registrasi
+Google tetap membuat akun mandiri.
 
 ## Konfigurasi Google
 
@@ -58,7 +58,7 @@ menggunakan klaim token yang telah diverifikasi.
 | 201 | Registrasi baru; akun dibuat pending dan OTP dikirim. Verifikasi OTP sebelum menyimpan token |
 | 401 | Token invalid, kedaluwarsa, issuer/audience tidak cocok, atau email Google belum terverifikasi |
 | 403 | Akun diblokir atau tidak aktif |
-| 404 | `mode=login`, tetapi Google ID belum tertaut; kesamaan email dengan akun lokal tidak cukup untuk login |
+| 404 | `mode=login`, tetapi Google ID belum terdaftar; kesamaan email dengan akun lokal tidak cukup untuk login |
 | 409 | Email telah dipakai akun Finance lain saat `mode=register`, atau akun belum menyelesaikan OTP |
 | 422 | `id_token` atau `mode` tidak valid/tidak dikirim |
 | 429 | Batas 10 request per menit per IP tercapai |
@@ -72,12 +72,11 @@ terverifikasi dan endpoint mengembalikan token.
 
 Akun aktif yang sudah tertaut ke Google ID yang sama dapat login. Login mencari
 akun hanya berdasarkan Google ID (`sub`), bukan email. Jika email Google sudah
-dipakai akun Finance yang belum menautkan Google tersebut, login tidak
-menghubungkan akun otomatis; `mode=login` membalas `404`, sedangkan
-`mode=register` membalas `409` tanpa membuat akun atau mengirim OTP. Pengguna
-harus login dengan metode lamanya lalu memakai `POST /api/account/google/link`
-dari sesi terautentikasi. Endpoint link menolak Google ID atau email yang sudah
-dimiliki akun lain.
+dipakai akun Finance, login tidak menghubungkan akun otomatis; `mode=login`
+membalas `404`, sedangkan `mode=register` membalas `409` tanpa membuat akun atau
+mengirim OTP. Pengguna harus login dengan metode akun yang sudah ada. Endpoint
+penautan/relink Google tidak tersedia. Nilai `google_id` lama tetap dipertahankan
+agar akun Google yang sudah terdaftar tetap dapat login.
 
 ## Verifikasi Token
 
@@ -99,8 +98,8 @@ log, sementara respons klien tidak memuat detail exception.
 - `sub` token menjadi `google_id`; email dinormalisasi ke huruf kecil.
 - Akun baru dibuat dengan status pending dan mengikuti alur OTP yang sudah ada.
 - Login hanya mencocokkan Google ID; kesamaan email tidak menautkan akun otomatis.
-- Penautan atau penggantian Google hanya melalui endpoint khusus setelah user
-  mengautentikasi akun Finance yang akan ditautkan.
+- Endpoint link dan switch Google telah dihapus. Nilai `google_id` yang sudah
+  tersimpan dipertahankan agar akun lama tetap dapat login dengan Google.
 - Akun yang masa blokirnya telah lewat 30 hari dibuka kembali sebelum pemeriksaan
   status login.
 - Respons login hanya memuat field profil yang diperlukan; field internal user
@@ -125,7 +124,7 @@ menghapus atau menggabungkan akun otomatis.
 ## File yang Berubah
 
 - [`app/Services/GoogleIdTokenVerifier.php`](../app/Services/GoogleIdTokenVerifier.php) — verifikasi tanda tangan dan klaim ID token.
-- [`app/Http/Controllers/Auth/GoogleAuthController.php`](../app/Http/Controllers/Auth/GoogleAuthController.php) — autentikasi token, registrasi OTP, pemeriksaan tautan akun.
+- [`app/Http/Controllers/Auth/GoogleAuthController.php`](../app/Http/Controllers/Auth/GoogleAuthController.php) — login Google, registrasi mandiri, dan verifikasi token.
 - [`routes/api.php`](../routes/api.php) — rate limit endpoint Google mobile.
 - [`database/migrations/2026_11_19_120000_add_unique_google_id_to_user_table.php`](../database/migrations/2026_11_19_120000_add_unique_google_id_to_user_table.php) — unique index Google ID dengan preflight duplikasi.
 - [`composer.json`](../composer.json) dan [`composer.lock`](../composer.lock) — dependensi langsung `firebase/php-jwt`.
@@ -143,7 +142,7 @@ php artisan test --filter=GoogleMobileAuthTest
 php artisan test --filter=GoogleAndPhoneAuthTest
 ```
 
-Tes mobile mencakup audience salah, token kedaluwarsa, email belum diverifikasi,
+Tes API Google mencakup audience salah, token kedaluwarsa, email belum diverifikasi,
 signature invalid, refresh JWKS hanya untuk `kid` baru, pengabaian profil mentah,
-konflik tautan akun, registrasi OTP, serta login setelah masa blokir berakhir.
+endpoint link yang dihapus, registrasi OTP, serta login setelah masa blokir berakhir.
 

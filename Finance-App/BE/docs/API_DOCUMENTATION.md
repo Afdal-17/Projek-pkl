@@ -93,9 +93,9 @@ Reset password lewat email menggunakan OTP 6 digit. Kirim
 `code` yang diterima melalui email bersama `email`, `password`, dan
 `password_confirmation` ke `POST /api/reset-password`. OTP berlaku 10 menit
 dan maksimal 5 percobaan. Respons permintaan selalu generik untuk email yang
-tidak terdaftar. Jika alamat terhubung ke akun Google, API membalas **409**
+tidak terdaftar. Jika alamat memiliki akun dengan `google_id`, API membalas **409**
 dengan `login_method: "google"`; aplikasi harus mengarahkan pengguna ke
-Google Sign-In. Akun Google-only tidak menerima OTP reset password.
+Google Sign-In. Akun dengan `google_id` tidak menerima OTP reset password.
 
 Contoh respons request untuk email lokal maupun email yang tidak ditemukan:
 
@@ -172,7 +172,7 @@ POST /api/reset-password/phone
 Kode OTP berlaku 10 menit, maksimal 5 percobaan, dan token pemulihan hanya
 berlaku 10 menit serta hanya dapat digunakan sekali. Permintaan kode tersedia
 untuk akun password lokal yang sudah menyelesaikan verifikasi akun dan tidak
-tertaut ke Google. Nomor akun lama yang timestamp verifikasinya kosong dapat
+memiliki `google_id`. Nomor akun lama yang timestamp verifikasinya kosong dapat
 diverifikasi saat proses pemulihan: timestamp baru disimpan hanya setelah OTP
 yang dikirim ke nomor tersebut berhasil dimasukkan.
 Endpoint permintaan selalu memberi respons generik; pastikan `FONNTE_TOKEN`
@@ -208,36 +208,32 @@ membalas `422`.
 | POST | `/account/contact-verifications` | Minta OTP untuk email/telepon |
 | POST | `/account/contact-verifications/resend` | Kirim ulang OTP kontak |
 | POST | `/account/contact-verifications/verify` | Verifikasi OTP kontak |
-| POST | `/account/google/link` | Tautkan Google menggunakan ID token, harus login |
 | PATCH | `/account/currency` | Ganti mata uang tampilan (`IDR`/`USD`/`EUR`) |
 | POST | `/account/avatar` | Upload avatar (multipart `avatar`, jpg/png maks 2 MB) |
 | DELETE | `/account/avatar` | Hapus avatar → **204** |
 
-### Login Google dan penautan akun adalah alur terpisah
+### Login dan registrasi Google
 
 Google account chooser dapat menampilkan akun Google di perangkat walaupun
 belum terdaftar di Finance. Setelah pilihan dibuat, `POST /api/auth/google`
 memverifikasi ID token dan mencari akun **hanya berdasarkan Google ID (`sub`)**.
-Jika tidak ada tautan, mode `login` membalas **404**—email yang sama dengan
-akun lokal tidak otomatis memberi akses atau menautkan akun.
+Jika Google ID tidak terdaftar, mode `login` membalas **404**—email yang sama
+dengan akun lokal tidak otomatis memberi akses atau menautkan akun. Google yang
+sudah terdaftar tetap dapat digunakan untuk login.
 
 Mode `register` membuat akun baru hanya jika email belum dipakai akun Finance.
-Jika email sudah dipakai akun lokal atau Google lain yang belum tertaut ke ID
-tersebut, API membalas **409** dan tidak membuat akun, mengirim OTP, atau
-mengubah tautan. User harus masuk dengan metode lamanya terlebih dahulu, lalu
-menautkan Google dari halaman Akun melalui `POST /api/account/google/link`
-dengan Bearer token Sanctum dan ID token Google yang baru diverifikasi.
-Penautan ditolak jika identitas Google atau emailnya sudah dimiliki akun lain.
+Jika email sudah dipakai akun Finance lain, API membalas **409** dan tidak
+membuat akun atau mengirim OTP. Penautan dan penggantian (switch) Google ke akun
+Finance yang sudah ada tidak didukung.
 
-Dengan demikian, login Google hanya membuka akun yang Google ID-nya sudah
-tertaut; login/register Google tidak pernah menggabungkan akun berdasarkan
-kesamaan email.
+Registrasi Google membuat akun Finance mandiri yang menggunakan Google ID
+tersebut untuk login. Login/register Google tidak pernah menggabungkan akun
+berdasarkan kesamaan email.
 
 Untuk login/registrasi Google web, aturan identitasnya sama: callback Socialite
-mencari Google ID yang sudah tertaut. Jika email Google cocok dengan akun Finance
-yang belum tertaut, web meminta user masuk dengan metode lamanya terlebih dahulu
-dan menautkan Google dari halaman Akun. Email yang cocok saja tidak membuat user
-login atau mengirim OTP registrasi.
+mencari Google ID yang sudah terdaftar. Jika email Google cocok dengan akun
+Finance yang memakai metode lokal, web meminta user masuk dengan metode lokal;
+tautan Google tidak dibuat otomatis.
 
 Registrasi email maupun telepon tidak memberikan token sebelum OTP berhasil
 diverifikasi. Pengiriman OTP melalui WhatsApp menggunakan pesan berbahasa Inggris.
@@ -306,23 +302,13 @@ status melalui session. `GET /account` memuat profil serta tantangan yang masih
 aktif untuk ditampilkan di halaman akun. Web harus menampilkan input OTP setelah
 `202` dan hanya menampilkan kontak baru setelah verifikasi sukses `200`.
 
-Untuk menautkan Google dari aplikasi API, user harus sudah login dan mengirim
-`POST /api/account/google/link` dengan body `{ "id_token": "..." }` serta
-Bearer token Sanctum. Endpoint ini hanya mengubah `google_id`; email utama tidak diganti dan akun
-tidak digabung berdasarkan kesamaan email. Jika sudah ada Google yang tertaut,
-identitas lama diganti hanya setelah ID token Google baru berhasil diverifikasi.
-ID token harus valid untuk Web Client ID yang dikonfigurasi. Identitas Google
-atau email Google yang sudah dimiliki akun lain mendapat **409**.
-
-Untuk web, buka `GET /account/google/link` dalam sesi login; Google akan kembali
-ke `/account/google/link/callback`. Tambahkan URL callback itu ke daftar
-Authorized redirect URIs di Google Cloud Console. Ini alur tertaut yang terpisah
-dari endpoint login/register publik `/api/auth/google`.
-Respons API mengembalikan `status: "linked"`, `"relinked"`, atau `"already_linked"`
-sesuai hasil penautan.
+Endpoint penautan Google telah dihapus dari API dan web. Nilai `google_id` yang
+sudah tersimpan tidak diubah; akun tersebut tetap dapat login dengan Google ID
+yang sama. Akun lokal yang belum memiliki `google_id` tidak dapat menautkan atau
+mengganti akun Google.
 
 Pemulihan password WhatsApp memerlukan akun yang sudah menyelesaikan verifikasi
-akun dan bukan akun Google-only. Untuk nomor lama dengan
+akun dan tidak memiliki `google_id`. Untuk nomor lama dengan
 `nomor_telepon_verified_at` kosong, OTP pemulihan dikirim ke nomor yang tercatat;
 nomor baru ditandai terverifikasi hanya setelah kode benar. Kode salah atau
 kedaluwarsa tidak mengubah status verifikasi nomor.
@@ -632,7 +618,7 @@ GET /api/notifications?read=0
 | **419** | **URL tanpa prefix `/api`** → CSRF token mismatch | Perbaiki base URL |
 | **422** | Validasi / saldo kurang / duplikat 30 detik / OTP salah atau kedaluwarsa / rate limit login | Baca `errors` |
 | **409** | Email akun Google digunakan untuk reset password | Arahkan ke Google Sign-In |
-| **409** | Identitas Google sudah tertaut ke akun lain | Gunakan akun Google yang belum tertaut |
+| **409** | Email sudah digunakan akun Finance lain saat registrasi Google | Masuk menggunakan metode akun yang sudah ada |
 | **503** | Pengiriman OTP registrasi/reset email gagal atau Fonnte belum dikonfigurasi | Periksa konfigurasi provider dan log |
 | **429** | Throttle endpoint (mis. pemulihan nomor telepon) | Tunggu sesuai `Retry-After`, lalu coba kembali |
 | **403** | (Apache XAMPP di port 8000) | Pakai port 8003 |
@@ -662,7 +648,6 @@ GET    /api/account/contact-verifications
 POST   /api/account/contact-verifications
 POST   /api/account/contact-verifications/resend
 POST   /api/account/contact-verifications/verify
-POST   /api/account/google/link
 PATCH  /api/account/currency
 POST   /api/account/avatar
 DELETE /api/account/avatar
