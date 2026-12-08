@@ -321,10 +321,8 @@ class _TransferScreenState extends State<TransferScreen> {
         'Transfer of $amtStr to $destDisplayName was completed successfully.',
         title: 'Transfer Success',
         type: PopupType.success,
-        onConfirm: () {
-          if (mounted) Navigator.of(context).pop(true);
-        },
       );
+      if (mounted) Navigator.of(context).pop(true);
     } else {
       showAppPopup(
         context,

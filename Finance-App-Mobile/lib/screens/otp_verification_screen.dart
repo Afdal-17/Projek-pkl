@@ -380,7 +380,7 @@ class _OtpVerificationScreenState extends State<OtpVerificationScreen> {
                     label: _isLoading
                         ? 'Verifying...'
                         : 'Verify $kanal',
-                    onPressed: _isComplete && !_isLoading ? _handleVerify : () {},
+                    onPressed: _isComplete && !_isLoading ? _handleVerify : null,
                     background:
                         _isComplete && !_isLoading ? AppColors.dark : AppColors.muted,
                   ),

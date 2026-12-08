@@ -4,6 +4,7 @@ import '../../models/admin_user.dart';
 import '../../theme/app_colors.dart';
 import '../../widgets/admin_header.dart';
 import '../../widgets/app_card.dart';
+import '../../utils/feedback.dart';
 import '../../utils/refresh_notifier.dart';
 
 /// Halaman Admin - User Management (mengikuti Image 1, 2, 3, dan 4).
@@ -173,16 +174,18 @@ class _AdminUsersScreenState extends State<AdminUsersScreen> {
       final reason = reasonCtrl.text.trim();
       final success = await AdminDummyData.suspendUser(user.id, reason);
       if (success && mounted) {
-        _showInfoPopup(
+        showAppPopup(
+          context,
+          '${user.name} has been suspended.',
           title: 'User Suspended',
-          message: '${user.name} has been suspended.',
-          isSuccess: true,
+          type: PopupType.success,
         );
       } else if (!success && mounted) {
-        _showInfoPopup(
+        showAppPopup(
+          context,
+          'Failed to suspend ${user.name}. Please try again.',
           title: 'Operation Failed',
-          message: 'Failed to suspend ${user.name}. Please try again.',
-          isSuccess: false,
+          type: PopupType.error,
         );
       }
     }
@@ -278,78 +281,6 @@ class _AdminUsersScreenState extends State<AdminUsersScreen> {
     );
   }
 
-  /// Dialog Pop up Info / Feedback operasi admin
-  void _showInfoPopup({
-    required String title,
-    required String message,
-    bool isSuccess = true,
-  }) {
-    showDialog<void>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: Colors.white,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-        contentPadding: const EdgeInsets.fromLTRB(22, 22, 22, 22),
-        content: SizedBox(
-          width: 320,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Container(
-                width: 48,
-                height: 48,
-                decoration: BoxDecoration(
-                  color: isSuccess ? const Color(0xFFDCFCE7) : const Color(0xFFFEE2E2),
-                  borderRadius: BorderRadius.circular(14),
-                ),
-                child: Icon(
-                  isSuccess ? Icons.check_circle_rounded : Icons.info_outline_rounded,
-                  color: isSuccess ? const Color(0xFF16A34A) : const Color(0xFFDC2626),
-                  size: 26,
-                ),
-              ),
-              const SizedBox(height: 16),
-              Text(
-                title,
-                textAlign: TextAlign.center,
-                style: const TextStyle(
-                  fontSize: 18,
-                  fontWeight: FontWeight.w800,
-                  color: AppColors.ink,
-                ),
-              ),
-              const SizedBox(height: 8),
-              Text(
-                message,
-                textAlign: TextAlign.center,
-                style: const TextStyle(
-                  fontSize: 14,
-                  color: Color(0xFF4B5563),
-                  height: 1.4,
-                ),
-              ),
-              const SizedBox(height: 20),
-              SizedBox(
-                width: double.infinity,
-                child: ElevatedButton(
-                  onPressed: () => Navigator.of(ctx).pop(),
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: AppColors.dark,
-                    foregroundColor: Colors.white,
-                    elevation: 0,
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                    padding: const EdgeInsets.symmetric(vertical: 12),
-                  ),
-                  child: const Text('OK', style: TextStyle(fontWeight: FontWeight.w700)),
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
   Future<void> _unbanUser(AdminUser user) async {
     final confirm = await showDialog<bool>(
       context: context,
@@ -380,16 +311,18 @@ class _AdminUsersScreenState extends State<AdminUsersScreen> {
     if (confirm == true && mounted) {
       final success = await AdminDummyData.unbanUser(user.id);
       if (success && mounted) {
-        _showInfoPopup(
+        showAppPopup(
+          context,
+          '${user.name} has been unbanned and can log in now.',
           title: 'User Unbanned',
-          message: '${user.name} has been unbanned and can log in now.',
-          isSuccess: true,
+          type: PopupType.success,
         );
       } else if (!success && mounted) {
-        _showInfoPopup(
+        showAppPopup(
+          context,
+          'Failed to unban ${user.name}. Please try again.',
           title: 'Operation Failed',
-          message: 'Failed to unban ${user.name}. Please try again.',
-          isSuccess: false,
+          type: PopupType.error,
         );
       }
     }
@@ -424,16 +357,18 @@ class _AdminUsersScreenState extends State<AdminUsersScreen> {
     if (confirm == true && mounted) {
       final success = await AdminDummyData.deleteUser(user.id);
       if (success && mounted) {
-        _showInfoPopup(
+        showAppPopup(
+          context,
+          '${user.name} has been deleted.',
           title: 'User Deleted',
-          message: '${user.name} has been deleted.',
-          isSuccess: true,
+          type: PopupType.success,
         );
       } else if (!success && mounted) {
-        _showInfoPopup(
+        showAppPopup(
+          context,
+          'Failed to delete ${user.name}. Please try again.',
           title: 'Operation Failed',
-          message: 'Failed to delete ${user.name}. Please try again.',
-          isSuccess: false,
+          type: PopupType.error,
         );
       }
     }
