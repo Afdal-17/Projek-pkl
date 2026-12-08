@@ -75,6 +75,7 @@ class ContactVerifyResult {
   final String? emailVerifiedAt;
   final String? phone;
   final String? phoneVerifiedAt;
+  final bool googleSignInDisabled;
   final String message;
 
   const ContactVerifyResult({
@@ -84,6 +85,7 @@ class ContactVerifyResult {
     this.emailVerifiedAt,
     this.phone,
     this.phoneVerifiedAt,
+    this.googleSignInDisabled = false,
     this.message = '',
   });
 
@@ -99,6 +101,12 @@ class ContactVerifyResult {
         : const <String, dynamic>{};
     final rawType =
         (data['type'] ?? fallbackType).toString().trim().toLowerCase();
+    final rawDisabled = data['google_sign_in_disabled'];
+    final googleSignInDisabled =
+        rawDisabled == true ||
+        rawDisabled == 1 ||
+        rawDisabled?.toString().trim().toLowerCase() == 'true' ||
+        rawDisabled?.toString().trim() == '1';
     return ContactVerifyResult(
       verified: res.success,
       type: rawType,
@@ -110,6 +118,7 @@ class ContactVerifyResult {
       phoneVerifiedAt: ProfileService.cleanString(
         contact['nomor_telepon_verified_at'] ?? contact['phone_verified_at'],
       ),
+      googleSignInDisabled: googleSignInDisabled,
       message: res.message ?? '',
     );
   }

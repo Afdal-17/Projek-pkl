@@ -129,6 +129,20 @@ class ApiService {
     if (text.contains('Akun Google sudah terhubung ke akun lain')) {
       return 'This Google account is already linked to another account.';
     }
+    if (text.contains('Google ini tidak terdaftar untuk akun Finance')) {
+      return 'This Google account is not registered for a Finance account. Sign in with your registered account method; Google linking is not available.';
+    }
+    if (text.contains('Google belum tertaut ke akun Finance')) {
+      return 'Google is not registered to a Finance account yet. Sign in using your existing account method, or sign up if you do not have an account.';
+    }
+    if (text.contains('Email Google ini sudah digunakan oleh akun Finance')) {
+      return 'This Google email is already used by a Finance account. Sign in with that account method; Google linking is not available.';
+    }
+    if (text.contains(
+      'Email Google ini tidak dapat digunakan untuk membuat akun baru',
+    )) {
+      return 'This Google email already belongs to an existing account. Please sign in using your existing account method.';
+    }
     if (text.contains('Akun dengan alamat email ini sudah terdaftar')) {
       return 'An account with this email address is already registered. Please sign in.';
     }
@@ -283,6 +297,10 @@ class ApiService {
     }
     if (text.contains('Kontak ini sudah terverifikasi')) {
       return 'This contact is already verified.';
+    }
+    if (text.contains('Email berhasil diverifikasi') &&
+        text.contains('Login Google lama dinonaktifkan')) {
+      return 'Email verified successfully. Old Google Sign-In has been disabled; use Forgot Password to set a password with your new email.';
     }
     if (text.contains('Kontak berhasil diverifikasi')) {
       return 'Contact verified successfully.';

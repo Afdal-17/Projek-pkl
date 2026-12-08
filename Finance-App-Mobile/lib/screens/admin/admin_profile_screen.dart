@@ -12,6 +12,7 @@ import '../../widgets/admin_header.dart';
 import '../../widgets/app_card.dart';
 import '../../widgets/account_contact_widgets.dart';
 import '../contact_otp_verification_screen.dart';
+import '../login_screen.dart' show ForgotPasswordScreen;
 
 /// Halaman Admin Profile.
 /// Tampilannya disamakan persis seperti tampilan Account/Profile User:
@@ -42,6 +43,7 @@ class _AdminProfileScreenState extends State<AdminProfileScreen> {
   String _committedPhone = '';
   String? _emailVerifiedAt;
   String? _phoneVerifiedAt;
+  String? _googleSignInDisabledEmail;
   List<PendingContactVerification> _pendingVerifications =
       const <PendingContactVerification>[];
 
@@ -652,12 +654,18 @@ class _AdminProfileScreenState extends State<AdminProfileScreen> {
     if (result != null && result.verified) {
       await _applyVerifiedContactResult(result);
       if (!mounted) return;
+      final fallbackMsg = result.googleSignInDisabled
+          ? 'Email verified. Your old Google Sign-In has been disabled; use Forgot Password with your new email to create a password.'
+          : 'Your new contact has been verified and saved.';
       showAppPopup(
         context,
-        result.message.isNotEmpty
-            ? result.message
-            : 'Your new contact has been verified and saved.',
-        type: PopupType.success,
+        result.message.isNotEmpty ? result.message : fallbackMsg,
+        type: result.googleSignInDisabled
+            ? PopupType.warning
+            : PopupType.success,
+        duration: result.googleSignInDisabled
+            ? const Duration(seconds: 6)
+            : null,
       );
       return;
     }
@@ -685,6 +693,18 @@ class _AdminProfileScreenState extends State<AdminProfileScreen> {
       );
     } catch (_) {}
 
+    final resolvedEmail = (newEmail != null && newEmail.isNotEmpty)
+        ? newEmail
+        : _committedEmail;
+    final nonGoogleMethod = (resolvedEmail.isEmpty && _committedPhone.isNotEmpty)
+        ? 'phone'
+        : 'email';
+    if (result.googleSignInDisabled) {
+      try {
+        await AuthService.setLoginMethod(nonGoogleMethod);
+      } catch (_) {}
+    }
+
     if (!mounted) return;
     setState(() {
       if (newEmail != null && newEmail.isNotEmpty) {
@@ -703,12 +723,36 @@ class _AdminProfileScreenState extends State<AdminProfileScreen> {
       if (result.phoneVerifiedAt != null) {
         _phoneVerifiedAt = result.phoneVerifiedAt;
       }
+      if (result.googleSignInDisabled) {
+        _isGoogleUser = false;
+        _loginMethod = nonGoogleMethod;
+        _googleSignInDisabledEmail = resolvedEmail;
+      }
       _pendingVerifications = _pendingVerifications
           .where((item) => item.type != result.type)
           .toList();
     });
 
     await _loadProfileFromApi();
+  }
+
+  Future<void> _openForgotPasswordWithEmail(String email) async {
+    final targetEmail =
+        email.trim().isNotEmpty ? email.trim() : _committedEmail;
+    final resetDone = await Navigator.of(context).push<bool>(
+      MaterialPageRoute<bool>(
+        builder: (_) => ForgotPasswordScreen(initialEmail: targetEmail),
+      ),
+    );
+    if (!mounted) return;
+    if (resetDone == true) {
+      setState(() => _googleSignInDisabledEmail = null);
+      showAppPopup(
+        context,
+        'Password reset successfully. You can now sign in with your new email and password.',
+        type: PopupType.success,
+      );
+    }
   }
 
   Future<void> _requestOtpForExistingContact(String type) async {
@@ -1190,6 +1234,17 @@ class _AdminProfileScreenState extends State<AdminProfileScreen> {
           const Divider(color: Color(0xFFF3F4F6), height: 1),
           const SizedBox(height: 20),
 
+          if (_googleSignInDisabledEmail != null) ...[
+            GoogleSignInDisabledNotice(
+              email: _googleSignInDisabledEmail!,
+              onForgotPassword: () =>
+                  _openForgotPasswordWithEmail(_googleSignInDisabledEmail!),
+              onDismiss: () =>
+                  setState(() => _googleSignInDisabledEmail = null),
+            ),
+            const SizedBox(height: 16),
+          ],
+
           // Form fields data admin
           _formLabel('Full name'),
           const SizedBox(height: 8),
@@ -1345,6 +1400,17 @@ class _AdminProfileScreenState extends State<AdminProfileScreen> {
             ],
           ),
           const SizedBox(height: 20),
+
+          if (_googleSignInDisabledEmail != null) ...[
+            GoogleSignInDisabledNotice(
+              email: _googleSignInDisabledEmail!,
+              onForgotPassword: () =>
+                  _openForgotPasswordWithEmail(_googleSignInDisabledEmail!),
+              onDismiss: () =>
+                  setState(() => _googleSignInDisabledEmail = null),
+            ),
+            const SizedBox(height: 16),
+          ],
 
           // Form Update Password
           _formLabel('Current Password'),

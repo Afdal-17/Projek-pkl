@@ -741,9 +741,14 @@ class _LoginScreenState extends State<LoginScreen> {
 enum ForgotPasswordMethod { email, phone }
 
 class ForgotPasswordScreen extends StatefulWidget {
-  const ForgotPasswordScreen({super.key, this.onContinueWithGoogle});
+  const ForgotPasswordScreen({
+    super.key,
+    this.onContinueWithGoogle,
+    this.initialEmail,
+  });
 
   final VoidCallback? onContinueWithGoogle;
+  final String? initialEmail;
 
   @override
   State<ForgotPasswordScreen> createState() => _ForgotPasswordScreenState();
@@ -784,6 +789,10 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
   @override
   void initState() {
     super.initState();
+    final initialEmail = widget.initialEmail?.trim() ?? '';
+    if (initialEmail.isNotEmpty) {
+      _emailController.text = initialEmail;
+    }
     _otpControllers = List.generate(_otpLength, (_) => TextEditingController());
     _otpFocusNodes = List.generate(_otpLength, (_) => FocusNode());
   }
@@ -1291,7 +1300,7 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
       ),
     );
     if (resetDone == true && mounted) {
-      Navigator.of(context).pop();
+      Navigator.of(context).pop(true);
     }
   }
 

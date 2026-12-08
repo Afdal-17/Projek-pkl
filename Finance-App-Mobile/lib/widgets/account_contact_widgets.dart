@@ -262,3 +262,101 @@ class ContactVerificationField extends StatelessWidget {
   }
 }
 
+/// Warning card shown after a Google account verifies a new email address and
+/// backend revokes the previous `google_id` (`google_sign_in_disabled: true`).
+class GoogleSignInDisabledNotice extends StatelessWidget {
+  final String email;
+  final VoidCallback onForgotPassword;
+  final VoidCallback? onDismiss;
+
+  const GoogleSignInDisabledNotice({
+    super.key,
+    required this.email,
+    required this.onForgotPassword,
+    this.onDismiss,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final cleanEmail = email.trim();
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: const Color(0xFFFFFBEB),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: const Color(0xFFFDE68A)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Padding(
+                padding: EdgeInsets.only(top: 1),
+                child: Icon(
+                  Icons.warning_amber_rounded,
+                  size: 18,
+                  color: Color(0xFFB45309),
+                ),
+              ),
+              const SizedBox(width: 8),
+              const Expanded(
+                child: Text(
+                  'Old Google Sign-In disabled',
+                  style: TextStyle(
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w700,
+                    color: Color(0xFF92400E),
+                  ),
+                ),
+              ),
+              if (onDismiss != null)
+                GestureDetector(
+                  onTap: onDismiss,
+                  child: const Icon(
+                    Icons.close_rounded,
+                    size: 16,
+                    color: Color(0xFF92400E),
+                  ),
+                ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          Text(
+            cleanEmail.isNotEmpty
+                ? 'Your previous Google account can no longer be used to sign in. Use Forgot Password with $cleanEmail to set a local password before signing out.'
+                : 'Your previous Google account can no longer be used to sign in. Use Forgot Password with your new email to set a local password before signing out.',
+            style: const TextStyle(
+              fontSize: 12.5,
+              color: Color(0xFF78350F),
+              height: 1.4,
+            ),
+          ),
+          const SizedBox(height: 10),
+          SizedBox(
+            height: 36,
+            child: ElevatedButton.icon(
+              onPressed: onForgotPassword,
+              icon: const Icon(Icons.lock_reset_rounded, size: 16),
+              label: const Text(
+                'Set password via Forgot Password',
+                style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700),
+              ),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: const Color(0xFF92400E),
+                foregroundColor: Colors.white,
+                elevation: 0,
+                padding: const EdgeInsets.symmetric(horizontal: 12),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(8),
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
