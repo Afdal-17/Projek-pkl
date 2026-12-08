@@ -17,7 +17,9 @@ Alur OAuth web Socialite tetap memakai `GOOGLE_CLIENT_ID`,
 Callback web juga hanya login dengan Google ID yang sudah terdaftar. Email yang
 cocok dengan akun lokal tidak menautkan atau mengautentikasi akun otomatis.
 Penautan dan penggantian Google ke akun lokal telah dinonaktifkan; registrasi
-Google tetap membuat akun mandiri.
+Google tetap membuat akun mandiri. Jika email akun yang memiliki `google_id`
+diganti dan diverifikasi, Google ID lama dihapus; pengguna perlu memakai Lupa
+Password dengan email baru untuk membuat password lokal.
 
 ## Konfigurasi Google
 
@@ -32,6 +34,16 @@ Google tetap membuat akun mandiri.
 
 Tidak ada variabel `GOOGLE_MOBILE_CLIENT_ID`: audience ID token mobile adalah
 Web Client ID yang dipakai sebagai `serverClientId`.
+
+Google ID token hanya dikirim sebagai bukti ke `POST /api/auth/google`; token
+tersebut bukan token sesi. Klien harus menyimpan token Sanctum dari response
+sukses dan tidak membuat sesi ketika backend mengembalikan error.
+
+**Status source Flutter saat ini:** `Mobile/lib/services/auth_service.dart`
+masih menyimpan Google ID token secara lokal dan belum menukarnya melalui
+endpoint backend. Karena itu, aturan backend belum ditegakkan oleh alur login
+Google mobile sampai integrasi klien diperbarui. Dokumentasi ini tidak berarti
+implementasi mobile saat ini sudah memenuhi kontrak tersebut.
 
 ## Kontrak API Mobile
 
@@ -74,9 +86,9 @@ Akun aktif yang sudah tertaut ke Google ID yang sama dapat login. Login mencari
 akun hanya berdasarkan Google ID (`sub`), bukan email. Jika email Google sudah
 dipakai akun Finance, login tidak menghubungkan akun otomatis; `mode=login`
 membalas `404`, sedangkan `mode=register` membalas `409` tanpa membuat akun atau
-mengirim OTP. Pengguna harus login dengan metode akun yang sudah ada. Endpoint
-penautan/relink Google tidak tersedia. Nilai `google_id` lama tetap dipertahankan
-agar akun Google yang sudah terdaftar tetap dapat login.
+mengirim OTP. Pengguna harus login dengan metode akun yang sudah ada. Endpoint penautan/relink Google tidak tersedia. Nilai `google_id` yang masih
+tersimpan tetap dapat dipakai login sampai email Finance baru berhasil
+diverifikasi; setelah itu Google ID dicabut.
 
 ## Verifikasi Token
 
@@ -98,8 +110,9 @@ log, sementara respons klien tidak memuat detail exception.
 - `sub` token menjadi `google_id`; email dinormalisasi ke huruf kecil.
 - Akun baru dibuat dengan status pending dan mengikuti alur OTP yang sudah ada.
 - Login hanya mencocokkan Google ID; kesamaan email tidak menautkan akun otomatis.
-- Endpoint link dan switch Google telah dihapus. Nilai `google_id` yang sudah
-  tersimpan dipertahankan agar akun lama tetap dapat login dengan Google.
+- Endpoint link dan switch Google telah dihapus. `google_id` lama dipertahankan
+  sampai email Finance diubah dan diverifikasi; setelah itu Google ID dicabut dan
+  pengguna dapat membuat password lewat reset password menggunakan email baru.
 - Akun yang masa blokirnya telah lewat 30 hari dibuka kembali sebelum pemeriksaan
   status login.
 - Respons login hanya memuat field profil yang diperlukan; field internal user

@@ -266,6 +266,18 @@ kontak aktif. Kirim perubahan lewat `PATCH /api/account`; respons **202** berisi
 metode lainnya. Email diverifikasi lewat OTP email; telepon lewat OTP WhatsApp.
 Kode berlaku 10 menit dan maksimal 5 percobaan. Kontak baru menjadi aktif hanya
 setelah verifikasi sukses; kontak lama tetap aktif sampai saat itu.
+Jika email baru berhasil diverifikasi pada akun yang memiliki `google_id`, backend
+menghapus Google ID lama dalam transaksi yang sama. Login Google dengan akun lama
+kemudian ditolak; gunakan email baru untuk meminta reset password dan login dengan
+password lokal. Respons verifikasi memuat `google_sign_in_disabled: true` agar
+frontend dapat menjelaskan perubahan metode login kepada pengguna. Google ID
+tidak diganti otomatis dan penautan Google tetap tidak tersedia.
+
+Aturan ini berlaku untuk web dan mobile: jangan membuat sesi baru dari Google
+ID token lama setelah backend menolak login. Web harus menampilkan pesan verifikasi
+profil; mobile harus menampilkan pesan `message`/`google_sign_in_disabled` dan
+mengarahkan pengguna ke alur Lupa Password dengan email baru. Token Google tidak
+menggantikan token sesi Sanctum.
 
 ```json
 POST /api/account/contact-verifications/verify
@@ -303,8 +315,10 @@ aktif untuk ditampilkan di halaman akun. Web harus menampilkan input OTP setelah
 `202` dan hanya menampilkan kontak baru setelah verifikasi sukses `200`.
 
 Endpoint penautan Google telah dihapus dari API dan web. Nilai `google_id` yang
-sudah tersimpan tidak diubah; akun tersebut tetap dapat login dengan Google ID
-yang sama. Akun lokal yang belum memiliki `google_id` tidak dapat menautkan atau
+sudah tersimpan tetap berlaku sampai pengguna mengganti dan memverifikasi alamat
+email Finance. Setelah perubahan email terverifikasi, Google ID lama dihapus;
+akun menggunakan email baru dan password lokal. Pemulihan password melalui email
+baru tersedia sesudah Google ID dilepas. Akun lokal tidak dapat menautkan atau
 mengganti akun Google.
 
 Pemulihan password WhatsApp memerlukan akun yang sudah menyelesaikan verifikasi

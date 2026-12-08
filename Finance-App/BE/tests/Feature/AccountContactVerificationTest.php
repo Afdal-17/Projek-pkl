@@ -21,6 +21,7 @@ class AccountContactVerificationTest extends TestCase
         $user = User::factory()->create([
             'email' => 'current@example.test',
             'email_verified_at' => now(),
+            'google_id' => 'previous-google-sub',
         ]);
         Sanctum::actingAs($user);
 
@@ -52,11 +53,84 @@ class AccountContactVerificationTest extends TestCase
             'code' => $code,
         ])->assertOk()
             ->assertJsonPath('status', 'verified')
-            ->assertJsonPath('contact.email', 'next@example.test');
+            ->assertJsonPath('contact.email', 'next@example.test')
+            ->assertJsonPath('google_sign_in_disabled', true)
+            ->assertJsonPath('message', 'Email berhasil diverifikasi. Login Google lama dinonaktifkan; gunakan Lupa Password untuk membuat password dengan email baru.');
 
         $this->assertSame('next@example.test', $user->fresh()->email);
         $this->assertNotNull($user->fresh()->email_verified_at);
+        $this->assertNull($user->fresh()->google_id);
         $this->assertDatabaseMissing('user_contact_verifications', ['id_user' => $user->id_user]);
+
+        $this->postJson('/api/forgot-password', [
+            'email' => 'next@example.test',
+        ])->assertOk();
+    }
+
+    public function test_web_email_change_notifies_user_that_old_google_login_was_disabled(): void
+    {
+        Mail::fake();
+        $user = User::factory()->create([
+            'email' => 'current@example.test',
+            'email_verified_at' => now(),
+            'google_id' => 'previous-google-sub',
+        ]);
+        $this->actingAs($user);
+
+        $this->post(route('account.contact-verifications.store'), [
+            'type' => 'email',
+            'value' => 'next@example.test',
+        ])->assertRedirect(route('account'));
+
+        $code = null;
+        Mail::assertSent(AccountContactVerificationMail::class, function (AccountContactVerificationMail $mail) use (&$code): bool {
+            $code = $mail->kode;
+
+            return $mail->hasTo('next@example.test');
+        });
+
+        $this->post(route('account.contact-verifications.verify'), [
+            'type' => 'email',
+            'code' => $code,
+        ])->assertRedirect(route('account'))
+            ->assertSessionHas('status', 'email-verified-google-sign-in-disabled');
+
+        $this->get(route('account'))->assertOk()
+            ->assertSee('Login Google lama sudah dinonaktifkan')
+            ->assertSee('Lupa Password');
+
+        $this->assertNull($user->fresh()->google_id);
+    }
+
+    public function test_reverifying_the_same_email_keeps_existing_google_sign_in(): void
+    {
+        Mail::fake();
+        $user = User::factory()->create([
+            'email' => 'current@example.test',
+            'email_verified_at' => null,
+            'google_id' => 'existing-google-sub',
+        ]);
+        Sanctum::actingAs($user);
+
+        $this->postJson('/api/account/contact-verifications', [
+            'type' => 'email',
+            'value' => 'CURRENT@example.test',
+        ])->assertStatus(202);
+
+        $code = null;
+        Mail::assertSent(AccountContactVerificationMail::class, function (AccountContactVerificationMail $mail) use (&$code): bool {
+            $code = $mail->kode;
+
+            return $mail->hasTo('current@example.test');
+        });
+
+        $this->postJson('/api/account/contact-verifications/verify', [
+            'type' => 'email',
+            'code' => $code,
+        ])->assertOk()
+            ->assertJsonPath('google_sign_in_disabled', false);
+
+        $this->assertSame('existing-google-sub', $user->fresh()->google_id);
     }
 
     public function test_phone_change_is_pending_until_whatsapp_otp_is_verified(): void

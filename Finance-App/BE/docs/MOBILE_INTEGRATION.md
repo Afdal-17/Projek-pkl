@@ -247,6 +247,11 @@ Project yang sama dengan OAuth Client Android. Web Client ID tersebut juga menja
 nilai `GOOGLE_CLIENT_ID` backend. Jangan mengirim Android Client ID sebagai
 `serverClientId`.
 
+Google ID token hanya bukti untuk request login ke backend, bukan token aplikasi.
+Setelah response login `200`, simpan `token` Sanctum dari backend dan gunakan
+token itu sebagai `Authorization: Bearer` untuk API privat. Jangan memakai Google
+ID token atau fallback offline sebagai sesi backend.
+
 ```http
 POST /api/auth/google
 Content-Type: application/json
@@ -285,6 +290,25 @@ dinonaktifkan; akun Google mandiri yang sudah terdaftar tetap dapat login.
 Akun yang belum
 menyelesaikan OTP registrasi membalas **409** dengan `user_id` dan `email`;
 lanjutkan melalui endpoint verifikasi atau kirim ulang OTP.
+
+Jika email akun Finance diganti dan email baru diverifikasi, backend mencabut
+`google_id` akun itu. Login dengan Google lama membalas `404`; jangan membuat
+sesi mobile dari Google lokal. Pengguna tetap dapat mengakses akun dengan email
+baru dan password lokal setelah memakai alur reset password. Response verifikasi
+email memuat `google_sign_in_disabled: true`; tampilkan pesan backend dan
+arahkan pengguna ke alur tersebut. Perubahan nomor telepon atau verifikasi ulang
+email yang sama tidak mencabut Google ID.
+
+#### Status implementasi Flutter di repository
+
+Dokumentasi ini menjelaskan kontrak backend yang harus dipakai. Implementasi
+[`AuthService`](../../Mobile/lib/services/auth_service.dart) saat ini masih
+menyimpan Google ID token secara lokal dan belum menukarnya melalui
+`POST /api/auth/google`. Karena itu, penolakan backend (termasuk setelah email
+Finance diganti) belum ditegakkan oleh alur login Google mobile. Sebelum
+mengandalkan alur tersebut untuk autentikasi, integrasikan request backend dan
+simpan hanya token Sanctum yang dikembalikan. Jangan anggap fallback token
+offline sebagai login backend.
 
 **Sukses → 200**
 
@@ -1170,6 +1194,12 @@ Setelah `POST /api/account/contact-verifications/verify` sukses, response
 `200` berisi `status: "verified"` dan `contact` yang memuat email/nomor terbaru
 serta timestamp verifikasinya. Perbarui state profil berdasarkan objek itu,
 bukan berdasarkan nilai form sebelum verifikasi.
+Jika email berubah dan akun sebelumnya mempunyai `google_id`, response juga
+memuat `google_sign_in_disabled: true`; Google ID lama dihapus sehingga login
+dengan Google lama berikutnya membalas `404`. Tampilkan `message` dari backend
+dan arahkan pengguna mengatur password lewat reset password dengan email baru.
+Perubahan nomor telepon atau verifikasi ulang email yang sama tidak menghapus
+Google ID.
 
 **Mata uang yang didukung:** `IDR`, `USD`, `EUR` (cek `ProfileController::switchCurrency`).
 Default akun baru adalah `USD`. Akun yang sudah memiliki preferensi tersimpan
@@ -1500,9 +1530,10 @@ Sebelum laporan "sudah terhubung", pastikan semua tercentang:
 ### Autentikasi
 - [ ] Flutter memakai Web Client ID yang sama dengan `GOOGLE_CLIENT_ID` backend sebagai `serverClientId`
 - [ ] `POST /api/auth/google` mengirim `id_token` dan `mode`, bukan profil mentah
+- [ ] Login sukses hanya menyimpan token Sanctum dari response, bukan Google ID token
 - [ ] Login Google akun aktif → **200** dan ada field `token`
 - [ ] Registrasi Google baru → **201**, lanjut OTP; jangan simpan token sebelum OTP tervalidasi
-- [ ] ID token invalid/expired → **401**; akun pending/konflik tautan → **409**
+- [ ] ID token invalid/expired → **401**; OTP registrasi belum selesai atau konflik email saat register → **409**
 - [ ] Token **disimpan** ke penyimpanan persisten
 - [ ] Token **dibaca ulang** saat request berikutnya
 - [ ] Header `Authorization: Bearer <token>` benar-benar terkirim
@@ -1534,9 +1565,11 @@ Sebelum laporan "sudah terhubung", pastikan semua tercentang:
 
 ### Penanganan Error
 - [ ] `401` pada endpoint terproteksi → hapus Sanctum token dan paksa login ulang
-- [ ] `401` pada `/api/auth/google` → ulangi Google Sign-In; jangan menganggap ini token Sanctum
+- [ ] `401` pada `/api/auth/google` → tampilkan kegagalan autentikasi; jangan menganggap Google ID token sebagai token Sanctum
 - [ ] `403` → tampilkan pesan banned / non-aktif
-- [ ] `409` pada `/api/auth/google` → lanjutkan OTP atau arahkan ke login dengan metode akun lama; jangan menawarkan link Google
+- [ ] `404` pada `/api/auth/google` → jangan buat sesi; minta pengguna login dengan metode akun yang ada atau daftar sebagai akun Google mandiri
+- [ ] `409` pada `/api/auth/google` → lanjutkan OTP jika response menyertakan `user_id`; jika email konflik, arahkan ke login metode akun lama. Jangan menawarkan link Google
+- [ ] Jika `google_sign_in_disabled: true` setelah verifikasi email, tampilkan pesan backend dan arahkan ke reset password menggunakan email baru
 - [ ] `422` → tampilkan isi `errors`
 - [ ] `429` → batasi pengiriman ulang dan minta pengguna menunggu sebelum mencoba lagi
 - [ ] `500` → laporkan ke backend (kemungkinan bug)
@@ -1563,7 +1596,7 @@ Sebelum laporan "sudah terhubung", pastikan semua tercentang:
 | **401** pada endpoint terproteksi | Sanctum token tidak terkirim / stale | Login ulang, cek header `Authorization` |
 | **419** | Base URL tanpa `/api` atau cookie session | Tambah `/api`, pakai token bukan session |
 | **401** di `/api/auth/google` | ID token invalid/kedaluwarsa atau audience salah | Ulangi Google Sign-In dan pastikan `serverClientId` memakai Web Client ID dari project yang benar |
-| **404** di `/api/auth/google` | `mode=login`, tetapi Google ID belum terdaftar (termasuk email lokal yang sama) | Jika sudah punya akun, login dengan metode tersebut; penautan Google tidak tersedia |
+| **404** di `/api/auth/google` | `mode=login`, tetapi Google ID belum terdaftar atau sudah dicabut setelah email Finance berubah | Jangan buat sesi. Login dengan metode akun Finance; penautan Google tidak tersedia |
 | **409** di `/api/auth/google` | Email sudah dipakai saat register Google, atau OTP belum selesai | Untuk konflik email, login dengan metode akun yang sudah ada; untuk OTP, lanjutkan verifikasi |
 | **409** di `/api/forgot-password` | Email terkait akun Google | Arahkan ke Google Sign-In; tidak ada OTP reset |
 | **503** di `/api/forgot-password` | Pengiriman OTP email gagal | Tampilkan gagal kirim dan minta mencoba lagi nanti |

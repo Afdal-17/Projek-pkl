@@ -86,15 +86,21 @@ class AccountContactVerificationController extends Controller
         ]);
 
         $result = $service->verify($request->user(), $validated['type'], $validated['code']);
+        $message = $result['google_sign_in_disabled']
+            ? 'Email berhasil diverifikasi. Login Google lama dinonaktifkan; gunakan Lupa Password untuk membuat password dengan email baru.'
+            : 'Kontak berhasil diverifikasi.';
 
         if ($request->expectsJson()) {
             return response()->json([
-                'message' => 'Kontak berhasil diverifikasi.',
+                'message' => $message,
                 ...$result,
             ]);
         }
 
-        return redirect()->route('account')->with('status', 'contact-verified');
+        return redirect()->route('account')
+            ->with('status', $result['google_sign_in_disabled']
+                ? 'email-verified-google-sign-in-disabled'
+                : 'contact-verified');
     }
 
     private function deliveryFailed(Request $request): JsonResponse|RedirectResponse

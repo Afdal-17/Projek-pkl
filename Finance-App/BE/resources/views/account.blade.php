@@ -117,6 +117,13 @@
     }"
 >
 
+    @if (session('status') === 'email-verified-google-sign-in-disabled')
+        <div class="mb-6 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
+            Email berhasil diverifikasi. Login Google lama sudah dinonaktifkan.
+            Gunakan fitur Lupa Password untuk membuat password dengan email baru.
+        </div>
+    @endif
+
     {{-- Pop-up notifikasi berhasil simpan profile / konversi mata uang --}}
     <div x-cloak x-show="showPopup" x-transition class="fixed inset-0 z-50 flex items-center justify-center bg-black/40">
         <div class="w-full max-w-sm rounded-2xl bg-white p-6 text-center shadow-2xl">

@@ -68,7 +68,7 @@ class GoogleAuthController extends Controller
 
         if (! $user && $emailOwner) {
             return redirect()->route('login')
-                ->with('error', 'Akun Google ini belum tertaut. Masuk dengan metode akun yang sudah terdaftar, lalu hubungkan Google dari halaman akun.');
+                ->with('error', 'Google ini tidak terdaftar untuk akun Finance tersebut. Masuk dengan metode akun yang sudah terdaftar; penautan Google tidak tersedia.');
         }
 
         // Jika user mencoba LOGIN dengan Google tetapi belum memiliki akun
@@ -228,13 +228,13 @@ class GoogleAuthController extends Controller
         if (! $user) {
             if ($validated['mode'] === 'login') {
                 return response()->json([
-                    'message' => 'Google belum tertaut ke akun Finance. Masuk dengan metode akun yang sudah terdaftar lalu hubungkan Google dari pengaturan akun, atau daftar jika belum memiliki akun.',
+                    'message' => 'Google ini tidak terdaftar untuk akun Finance. Masuk dengan metode akun yang sudah terdaftar; penautan Google tidak tersedia.',
                 ], 404);
             }
 
             if (User::query()->whereRaw('LOWER(email) = ?', [$email])->exists()) {
                 return response()->json([
-                    'message' => 'Email Google ini tidak dapat digunakan untuk membuat akun baru. Masuk dengan metode akun yang sudah terdaftar, lalu hubungkan Google dari pengaturan akun.',
+                    'message' => 'Email Google ini sudah digunakan oleh akun Finance. Masuk dengan metode akun tersebut; penautan Google tidak tersedia.',
                 ], 409);
             }
 

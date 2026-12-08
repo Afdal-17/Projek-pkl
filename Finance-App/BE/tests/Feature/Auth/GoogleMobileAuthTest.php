@@ -219,7 +219,7 @@ class GoogleMobileAuthTest extends TestCase
         ]);
 
         $response->assertNotFound()
-            ->assertJsonPath('message', 'Google belum tertaut ke akun Finance. Masuk dengan metode akun yang sudah terdaftar lalu hubungkan Google dari pengaturan akun, atau daftar jika belum memiliki akun.');
+            ->assertJsonPath('message', 'Google ini tidak terdaftar untuk akun Finance. Masuk dengan metode akun yang sudah terdaftar; penautan Google tidak tersedia.');
 
         $this->assertNull($user->fresh()->google_id);
     }
@@ -236,7 +236,7 @@ class GoogleMobileAuthTest extends TestCase
             'id_token' => $this->makeToken(),
             'mode' => 'register',
         ])->assertConflict()
-            ->assertJsonPath('message', 'Email Google ini tidak dapat digunakan untuk membuat akun baru. Masuk dengan metode akun yang sudah terdaftar, lalu hubungkan Google dari pengaturan akun.');
+            ->assertJsonPath('message', 'Email Google ini sudah digunakan oleh akun Finance. Masuk dengan metode akun tersebut; penautan Google tidak tersedia.');
 
         $this->assertNull($user->fresh()->google_id);
         Mail::assertNothingSent();

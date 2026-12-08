@@ -173,11 +173,21 @@ class AccountContactVerificationService
             $this->ensureAvailable($account, $type, $challenge->value);
 
             if ($type === 'email') {
-                $account->forceFill([
+                $emailChanged = ! is_string($account->email)
+                    || $this->normalize('email', $account->email) !== $challenge->value;
+                $googleSignInDisabled = $emailChanged && $account->google_id !== null;
+
+                $changes = [
                     'email' => $challenge->value,
                     'email_verified_at' => now(),
-                ])->save();
+                ];
+                if ($googleSignInDisabled) {
+                    $changes['google_id'] = null;
+                }
+
+                $account->forceFill($changes)->save();
             } else {
+                $googleSignInDisabled = false;
                 $account->forceFill([
                     'nomor_telepon' => $challenge->value,
                     'nomor_telepon_verified_at' => now(),
@@ -189,6 +199,7 @@ class AccountContactVerificationService
             return [
                 'account' => $account->fresh(),
                 'type' => $type,
+                'google_sign_in_disabled' => $googleSignInDisabled,
             ];
         });
 
@@ -209,6 +220,7 @@ class AccountContactVerificationService
         return [
             'status' => 'verified',
             'type' => $type,
+            'google_sign_in_disabled' => $result['google_sign_in_disabled'],
             'contact' => [
                 'email' => $account->email,
                 'email_verified_at' => $account->email_verified_at?->toIso8601String(),

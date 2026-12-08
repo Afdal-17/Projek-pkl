@@ -78,13 +78,23 @@ login/register tetap tersedia untuk akun Google yang berdiri sendiri; jangan
 menggabungkan akun hanya berdasarkan email dan jangan menyimpan token sebelum
 registrasi Google menyelesaikan OTP.
 
+Jika email akun Finance diubah dan email baru berhasil diverifikasi, backend
+menghapus `google_id` lama. Google lama tidak dapat login ke akun Finance itu
+lagi. Akun tetap ada; arahkan pengguna ke Lupa Password dengan email baru untuk
+membuat password lokal. Web Laravel memakai OAuth Socialite. Klien Vue/mobile
+API harus mengirim Google `id_token` ke `/api/auth/google` dan menggunakan token
+Sanctum yang dikembalikan backend, bukan menjadikan Google `id_token` sebagai
+token aplikasi.
+
 ### Reset password melalui web
 
 `GET /forgot-password` menampilkan pilihan email dan nomor telepon. Akun lokal
 yang memakai email menerima OTP melalui email; setelah mengirim form, browser
 diarahkan ke `/reset-password/otp` untuk mengisi kode dan password baru.
-Submit menggunakan session web dan CSRF. Jika email milik akun Google, backend
-mengarahkan browser ke `/auth/google`; akun tersebut tidak menerima OTP reset.
+Submit menggunakan session web dan CSRF. Jika email masih terikat ke akun Google,
+backend mengarahkan browser ke `/auth/google`; akun tersebut tidak menerima OTP
+reset. Jika Google ID sudah dicabut setelah email Finance diganti, pengguna dapat
+memakai email baru untuk reset password lokal.
 
 Untuk pemulihan nomor, form mengirim nomor telepon ke
 `POST /forgot-password/phone`; OTP dikirim via WhatsApp jika nomor memenuhi
@@ -251,6 +261,11 @@ Verifikasi menggunakan `POST /api/account/contact-verifications/verify`:
 ```
 
 Sukses `200` mengembalikan `status: "verified"` dan objek `contact` terbaru.
+Untuk email yang benar-benar berubah pada akun yang sebelumnya memakai Google,
+response juga memuat `google_sign_in_disabled: true` dan pesan bahwa Google lama
+tidak lagi dapat login. Tampilkan pesan tersebut dan arahkan pengguna untuk
+memakai Lupa Password dengan email baru agar dapat membuat password lokal.
+Verifikasi ulang alamat yang sama tidak melepaskan Google.
 Untuk mengulang pengiriman, kirim `POST /api/account/contact-verifications/resend`
 dengan `{ "type": "email" }` atau `{ "type": "phone" }`. Untuk meminta OTP
 secara eksplisit—misalnya verifikasi ulang nomor lama—gunakan
@@ -353,6 +368,10 @@ Future<void> verifyOtp(int userId, String kode) async {
 - [ ] Menggunakan endpoint `/api/register` → `/api/register/verify-otp`; token hanya disimpan setelah verifikasi sukses.
 - [ ] Menyediakan pengiriman ulang OTP melalui `/api/register/resend-otp` dan menampilkan pesan error jika API membalas `503`.
 - [ ] Menggunakan Web Client ID yang sama dengan backend sebagai Flutter `serverClientId`; kirim `id_token` dan `mode` ke `/api/auth/google` (bukan profil mentah).
+- [ ] Login Google menyimpan hanya token Sanctum dari response sukses, bukan Google `id_token`.
+- [ ] Jika login Google membalas `404`/`409`, jangan membuat sesi lokal atau memakai fallback token.
 - [ ] Registrasi Google menyelesaikan OTP sebelum token Sanctum disimpan.
 - [ ] Perubahan email/telepon menangani respons `202`, menampilkan OTP, dan
       hanya memperbarui tampilan kontak setelah verifikasi `200`.
+- [ ] Jika verifikasi email mengembalikan `google_sign_in_disabled: true`, tampilkan
+      pesan backend dan arahkan pengguna membuat password lewat reset password email.
