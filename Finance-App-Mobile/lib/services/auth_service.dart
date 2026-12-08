@@ -12,23 +12,6 @@ import 'api_service.dart';
 import 'notification_service.dart';
 import 'profile_service.dart';
 
-/// Result from `POST /api/account/google/link`.
-class GoogleLinkResult {
-  final bool success;
-  final bool canceled;
-  final String? status;
-  final String? googleId;
-  final String? message;
-
-  const GoogleLinkResult({
-    required this.success,
-    this.canceled = false,
-    this.status,
-    this.googleId,
-    this.message,
-  });
-}
-
 /// Service untuk autentikasi. Terintegrasi dengan Backend Laravel API Sanctum & Google Auth.
 class AuthService {
   static const _storage = FlutterSecureStorage();
@@ -1202,64 +1185,6 @@ class AuthService {
   /// Ambil nomor telepon user yang login.
   static Future<String?> getUserPhone() async {
     return await _storage.read(key: _phoneKey);
-  }
-
-  /// Tautkan akun Google menggunakan Google OAuth (`id_token`) ke
-  /// `POST /api/account/google/link`. Hanya memperbarui `google_id` pada backend
-  /// tanpa menimpa email akun.
-  static Future<GoogleLinkResult> linkGoogleAccount() async {
-    try {
-      try {
-        await _googleSignIn.signOut();
-      } catch (_) {}
-
-      final GoogleSignInAccount? account = await _googleSignIn.signIn();
-      if (account == null) {
-        return const GoogleLinkResult(success: false, canceled: true);
-      }
-
-      final GoogleSignInAuthentication auth = await account.authentication;
-      final idToken = auth.idToken;
-      if (idToken == null || idToken.trim().isEmpty) {
-        return const GoogleLinkResult(
-          success: false,
-          message:
-              'Failed to obtain Google ID Token from device. Please ensure Google Play Services is active and try again.',
-        );
-      }
-
-      final res = await ApiService.post(
-        ApiConfig.accountGoogleLinkEndpoint,
-        body: {'id_token': idToken},
-      );
-
-      if (res.success) {
-        final data = res.data is Map
-            ? Map<String, dynamic>.from(res.data as Map)
-            : const <String, dynamic>{};
-        final status = ProfileService.cleanString(data['status']);
-        final googleId = ProfileService.cleanString(data['google_id']);
-        if (googleId != null) {
-          await setLoginMethod('google');
-        }
-        return GoogleLinkResult(
-          success: true,
-          status: status,
-          googleId: googleId,
-          message: res.message,
-        );
-      }
-
-      return GoogleLinkResult(
-        success: false,
-        message: res.message ?? 'Failed to link Google account.',
-      );
-    } catch (e) {
-      return GoogleLinkResult(
-        success: false,
-        message: 'Failed to connect with Google Sign-In: ${e.toString()}',
-      );
-    }
   }
 
   /// Perbarui email atau nomor telepon tersimpan setelah backend memverifikasi OTP,

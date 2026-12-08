@@ -22,7 +22,6 @@ class ProfileScreen extends StatefulWidget {
     required this.onLogout,
     this.profileLoader,
     this.profileUpdater,
-    this.googleLinker,
     this.contactVerificationRequester,
     this.contactOtpVerifier,
     this.contactOtpResender,
@@ -37,12 +36,10 @@ class ProfileScreen extends StatefulWidget {
     String? location,
     String? currency,
     String? email,
-  })? profileUpdater;
-  final Future<GoogleLinkResult> Function()? googleLinker;
-  final Future<ApiResponse> Function({
-    required String type,
-    String? value,
-  })? contactVerificationRequester;
+  })?
+  profileUpdater;
+  final Future<ApiResponse> Function({required String type, String? value})?
+  contactVerificationRequester;
   final Future<ApiResponse> Function({
     required String type,
     required String code,
@@ -70,7 +67,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
 
   String? _emailVerifiedAt;
   String? _phoneVerifiedAt;
-  String? _googleId;
   List<PendingContactVerification> _pendingVerifications =
       const <PendingContactVerification>[];
 
@@ -83,7 +79,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
   bool _obscureConfirm = true;
   bool _isUpdatingPassword = false;
   bool _isPasswordUpdated = false;
-  bool _isLinkingGoogle = false;
   String? _requestingOtpType;
 
   late String _selectedCurrency;
@@ -116,9 +111,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
     committedPhone: _committedPhone,
     loginMethod: _loginMethod,
   );
-
-  bool get _hasGoogleLinked =>
-      _googleId != null && _googleId!.trim().isNotEmpty;
 
   bool get _isEmailVerified =>
       _emailVerifiedAt != null && _emailVerifiedAt!.trim().isNotEmpty;
@@ -282,7 +274,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
           _profileLoadedFromBackend = true;
           _isGoogleUser = isGoogle;
           _loginMethod = resolvedMethod;
-          _googleId = googleId;
           _emailVerifiedAt = emailVerifiedAt;
           _phoneVerifiedAt = phoneVerifiedAt;
           _pendingVerifications = pending;
@@ -816,51 +807,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
     } finally {
       if (mounted) {
         setState(() => _requestingOtpType = null);
-      }
-    }
-  }
-
-  Future<void> _handleLinkGoogle() async {
-    if (_isLinkingGoogle || _isSaving) return;
-    setState(() => _isLinkingGoogle = true);
-    try {
-      final linker = widget.googleLinker ?? AuthService.linkGoogleAccount;
-      final result = await linker();
-      if (!mounted) return;
-      if (result.canceled) return;
-      if (result.success) {
-        if (result.googleId != null && result.googleId!.isNotEmpty) {
-          setState(() {
-            _googleId = result.googleId;
-            _isGoogleUser = true;
-            _loginMethod = 'google';
-          });
-        }
-        await _loadProfile();
-        if (!mounted) return;
-        showAppPopup(
-          context,
-          result.message ?? 'Google account linked successfully.',
-          type: PopupType.success,
-        );
-      } else {
-        showAppPopup(
-          context,
-          result.message ?? 'Failed to link Google account.',
-          type: PopupType.error,
-        );
-      }
-    } catch (e) {
-      if (mounted) {
-        showAppPopup(
-          context,
-          'Failed to link Google account: ${e.toString()}',
-          type: PopupType.error,
-        );
-      }
-    } finally {
-      if (mounted) {
-        setState(() => _isLinkingGoogle = false);
       }
     }
   }
@@ -1446,15 +1392,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
                       ],
                     ),
             ),
-          ),
-          const SizedBox(height: 20),
-          const Divider(color: Color(0xFFF3F4F6), height: 1),
-          const SizedBox(height: 20),
-          GoogleOAuthLinkCard(
-            statusLoaded: _profileLoadedFromBackend,
-            hasGoogleLinked: _hasGoogleLinked,
-            isLinking: _isLinkingGoogle,
-            onLinkGoogle: _handleLinkGoogle,
           ),
         ],
       ),

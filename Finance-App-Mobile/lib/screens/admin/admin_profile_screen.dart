@@ -42,7 +42,6 @@ class _AdminProfileScreenState extends State<AdminProfileScreen> {
   String _committedPhone = '';
   String? _emailVerifiedAt;
   String? _phoneVerifiedAt;
-  String? _googleId;
   List<PendingContactVerification> _pendingVerifications =
       const <PendingContactVerification>[];
 
@@ -82,9 +81,6 @@ class _AdminProfileScreenState extends State<AdminProfileScreen> {
     loginMethod: _loginMethod,
   );
 
-  bool get _hasGoogleLinked =>
-      _googleId != null && _googleId!.trim().isNotEmpty;
-
   bool get _isEmailVerified =>
       _emailVerifiedAt != null && _emailVerifiedAt!.trim().isNotEmpty;
 
@@ -102,7 +98,6 @@ class _AdminProfileScreenState extends State<AdminProfileScreen> {
   bool _isSaved = false;
   bool _isUpdatingPassword = false;
   bool _isPasswordUpdated = false;
-  bool _isLinkingGoogle = false;
   String? _requestingOtpType;
 
   @override
@@ -240,7 +235,6 @@ class _AdminProfileScreenState extends State<AdminProfileScreen> {
             _profileLoadedFromBackend = true;
             _isGoogleUser = isGoogle;
             _loginMethod = resolvedMethod;
-            _googleId = googleId;
             _emailVerifiedAt = emailVerifiedAt;
             _phoneVerifiedAt = phoneVerifiedAt;
             _pendingVerifications = pending;
@@ -758,50 +752,6 @@ class _AdminProfileScreenState extends State<AdminProfileScreen> {
     } finally {
       if (mounted) {
         setState(() => _requestingOtpType = null);
-      }
-    }
-  }
-
-  Future<void> _handleLinkGoogle() async {
-    if (_isLinkingGoogle || _isSaving) return;
-    setState(() => _isLinkingGoogle = true);
-    try {
-      final result = await AuthService.linkGoogleAccount();
-      if (!mounted) return;
-      if (result.canceled) return;
-      if (result.success) {
-        if (result.googleId != null && result.googleId!.isNotEmpty) {
-          setState(() {
-            _googleId = result.googleId;
-            _isGoogleUser = true;
-            _loginMethod = 'google';
-          });
-        }
-        await _loadProfileFromApi();
-        if (!mounted) return;
-        showAppPopup(
-          context,
-          result.message ?? 'Google account linked successfully.',
-          type: PopupType.success,
-        );
-      } else {
-        showAppPopup(
-          context,
-          result.message ?? 'Failed to link Google account.',
-          type: PopupType.error,
-        );
-      }
-    } catch (e) {
-      if (mounted) {
-        showAppPopup(
-          context,
-          'Failed to link Google account: ${e.toString()}',
-          type: PopupType.error,
-        );
-      }
-    } finally {
-      if (mounted) {
-        setState(() => _isLinkingGoogle = false);
       }
     }
   }
@@ -1337,15 +1287,6 @@ class _AdminProfileScreenState extends State<AdminProfileScreen> {
                       ],
                     ),
             ),
-          ),
-          const SizedBox(height: 20),
-          const Divider(color: Color(0xFFF3F4F6), height: 1),
-          const SizedBox(height: 20),
-          GoogleOAuthLinkCard(
-            statusLoaded: _profileLoadedFromBackend,
-            hasGoogleLinked: _hasGoogleLinked,
-            isLinking: _isLinkingGoogle,
-            onLinkGoogle: _handleLinkGoogle,
           ),
         ],
       ),
