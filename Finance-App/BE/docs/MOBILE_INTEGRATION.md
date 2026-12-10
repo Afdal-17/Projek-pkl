@@ -291,13 +291,26 @@ Akun yang belum
 menyelesaikan OTP registrasi membalas **409** dengan `user_id` dan `email`;
 lanjutkan melalui endpoint verifikasi atau kirim ulang OTP.
 
-Jika email akun Finance diganti dan email baru diverifikasi, backend mencabut
-`google_id` akun itu. Login dengan Google lama membalas `404`; jangan membuat
-sesi mobile dari Google lokal. Pengguna tetap dapat mengakses akun dengan email
-baru dan password lokal setelah memakai alur reset password. Response verifikasi
-email memuat `google_sign_in_disabled: true`; tampilkan pesan backend dan
-arahkan pengguna ke alur tersebut. Perubahan nomor telepon atau verifikasi ulang
-email yang sama tidak mencabut Google ID.
+Jika email akun Finance yang memiliki `google_id` diganti, sertakan Google ID
+token akun baru saat memverifikasi OTP. Backend mensyaratkan email pada token
+Google terverifikasi sama dengan email tujuan OTP dan mengganti `google_id`
+secara atomik. Google lama kemudian membalas `404`; Google baru dapat login
+langsung tanpa Lupa Password. Response sukses memuat
+`google_sign_in_replaced: true`. Untuk akun lokal yang tidak memiliki
+`google_id`, token Google tidak diperlukan. Perubahan nomor telepon atau
+verifikasi ulang email yang sama tidak mengganti Google ID.
+
+```json
+POST /api/account/contact-verifications/verify
+{
+  "type": "email",
+  "code": "481926",
+  "google_id_token": "<ID token Google baru>"
+}
+```
+
+Jangan memakai `google_id_token` sebagai token sesi; gunakan token Sanctum yang
+sudah dimiliki klien untuk request terproteksi.
 
 #### Status implementasi Flutter di repository
 
@@ -1194,12 +1207,77 @@ Setelah `POST /api/account/contact-verifications/verify` sukses, response
 `200` berisi `status: "verified"` dan `contact` yang memuat email/nomor terbaru
 serta timestamp verifikasinya. Perbarui state profil berdasarkan objek itu,
 bukan berdasarkan nilai form sebelum verifikasi.
-Jika email berubah dan akun sebelumnya mempunyai `google_id`, response juga
-memuat `google_sign_in_disabled: true`; Google ID lama dihapus sehingga login
-dengan Google lama berikutnya membalas `404`. Tampilkan `message` dari backend
-dan arahkan pengguna mengatur password lewat reset password dengan email baru.
-Perubahan nomor telepon atau verifikasi ulang email yang sama tidak menghapus
-Google ID.
+
+### Integrasi terperinci: email baru pada akun Google
+
+1. Pastikan pengguna sudah login ke akun Finance. Request tetap membawa
+   `Authorization: Bearer <SANCTUM_TOKEN>` yang aktif.
+2. Kirim email baru melalui `PATCH /api/account`. Response `202` berarti OTP
+   diminta; jangan mengganti email pada state aplikasi sebelum verifikasi `200`.
+3. Minta pengguna memilih Google account baru dan ambil `idToken` dari Google
+   Sign-In. Pastikan alamat email akun Google sama dengan email tujuan OTP.
+4. Kirim `google_id_token` bersama kode OTP ke endpoint verify.
+5. Setelah response `200`, update profil dari objek `contact`. Jika
+   `google_sign_in_replaced` true, akun sudah menggunakan Google ID baru dan
+   tidak perlu diarahkan ke Forgot Password. Sanctum token yang sedang aktif
+   tetap digunakan; Google ID token jangan disimpan sebagai access token.
+
+```http
+POST /api/account/contact-verifications/verify
+Authorization: Bearer <SANCTUM_TOKEN>
+Accept: application/json
+Content-Type: application/json
+
+{
+  "type": "email",
+  "code": "481926",
+  "google_id_token": "<ID token dari Google account baru>"
+}
+```
+
+Backend memverifikasi signature/issuer Google, audience `GOOGLE_CLIENT_ID`,
+masa berlaku, `email_verified`, email, dan `sub`. Email token wajib sama dengan
+email yang menunggu OTP; kirim hanya ID token, jangan kirim `google_id` atau
+email sebagai pengganti klaim token.
+
+Response sukses untuk akun Google:
+
+```json
+{
+  "message": "Email berhasil diverifikasi dan login Google diperbarui ke akun Google baru.",
+  "status": "verified",
+  "type": "email",
+  "google_sign_in_disabled": false,
+  "google_sign_in_replaced": true,
+  "contact": {
+    "email": "baru@gmail.com",
+    "email_verified_at": "2026-12-08T09:00:00+00:00",
+    "nomor_telepon": "081234567890",
+    "nomor_telepon_verified_at": "2026-12-01T10:00:00+00:00"
+  }
+}
+```
+
+Login berikutnya dengan Google ID lama membalas `404`; Google baru dapat
+digunakan melalui `POST /api/auth/google` dan mengembalikan Sanctum token baru.
+Jangan logout atau menghapus Sanctum token sesi aktif hanya karena Google ID
+berubah.
+
+Jika email akun Finance lokal (`google_id` null) yang diganti, kirim hanya
+`type` dan `code`; password lama tetap berlaku dengan email baru. Verifikasi
+ulang email yang sama dan perubahan nomor telepon tidak mengganti Google ID.
+
+**Penanganan kegagalan:** `422` dapat berarti kode salah/kedaluwarsa, token
+Google tidak disertakan untuk akun Google, email token tidak cocok, atau Google
+ID sudah dipakai akun lain. Tampilkan `errors` dan pertahankan state kontak lama;
+pengguna dapat mencoba ulang selama challenge masih berlaku. `401` berarti
+Sanctum/Google token invalid atau kedaluwarsa, `429` batas request, dan `503`
+layanan kunci Google sementara tidak tersedia. Jangan mengubah state dari form
+sebelum response sukses.
+
+Untuk mengulang OTP, kirim `POST /api/account/contact-verifications/resend`
+dengan `{ "type": "email" }` atau `{ "type": "phone" }`. OTP email dikirim ke
+email baru; OTP telepon dikirim melalui WhatsApp ke nomor baru.
 
 **Mata uang yang didukung:** `IDR`, `USD`, `EUR` (cek `ProfileController::switchCurrency`).
 Default akun baru adalah `USD`. Akun yang sudah memiliki preferensi tersimpan
@@ -1567,9 +1645,9 @@ Sebelum laporan "sudah terhubung", pastikan semua tercentang:
 - [ ] `401` pada endpoint terproteksi → hapus Sanctum token dan paksa login ulang
 - [ ] `401` pada `/api/auth/google` → tampilkan kegagalan autentikasi; jangan menganggap Google ID token sebagai token Sanctum
 - [ ] `403` → tampilkan pesan banned / non-aktif
-- [ ] `404` pada `/api/auth/google` → jangan buat sesi; minta pengguna login dengan metode akun yang ada atau daftar sebagai akun Google mandiri
+- [ ] `404` pada `/api/auth/google` → jangan buat sesi. Jika sedang mengganti email, selesaikan OTP dengan `google_id_token` terlebih dahulu; jangan register akun kedua untuk memulihkan akun lama.
 - [ ] `409` pada `/api/auth/google` → lanjutkan OTP jika response menyertakan `user_id`; jika email konflik, arahkan ke login metode akun lama. Jangan menawarkan link Google
-- [ ] Jika `google_sign_in_disabled: true` setelah verifikasi email, tampilkan pesan backend dan arahkan ke reset password menggunakan email baru
+- [ ] Perubahan email akun Google mengirim `google_id_token` baru saat OTP diverifikasi; setelah `google_sign_in_replaced: true`, login memakai akun Google baru tanpa reset password
 - [ ] `422` → tampilkan isi `errors`
 - [ ] `429` → batasi pengiriman ulang dan minta pengguna menunggu sebelum mencoba lagi
 - [ ] `500` → laporkan ke backend (kemungkinan bug)
@@ -1585,7 +1663,7 @@ Sebelum laporan "sudah terhubung", pastikan semua tercentang:
 | Sebelumnya | Route `POST /api/auth/google` belum ada (404) | ✅ Sudah ada & teruji (200 + token) |
 | Sebelumnya | Validasi `prohibits` `saldo`/`saldo_awal` | ✅ Sesuai, mobile sudah benar |
 
-**Hasil regresi terakhir:** `php artisan test` → **148 passed (744 assertions)**.
+**Hasil regresi terakhir:** `php artisan test` → **196 passed (1032 assertions)**.
 
 ---
 
@@ -1596,7 +1674,7 @@ Sebelum laporan "sudah terhubung", pastikan semua tercentang:
 | **401** pada endpoint terproteksi | Sanctum token tidak terkirim / stale | Login ulang, cek header `Authorization` |
 | **419** | Base URL tanpa `/api` atau cookie session | Tambah `/api`, pakai token bukan session |
 | **401** di `/api/auth/google` | ID token invalid/kedaluwarsa atau audience salah | Ulangi Google Sign-In dan pastikan `serverClientId` memakai Web Client ID dari project yang benar |
-| **404** di `/api/auth/google` | `mode=login`, tetapi Google ID belum terdaftar atau sudah dicabut setelah email Finance berubah | Jangan buat sesi. Login dengan metode akun Finance; penautan Google tidak tersedia |
+| **404** di `/api/auth/google` | `mode=login`, tetapi Google ID belum terdaftar atau Google lama sudah diganti setelah email Finance berubah | Jangan buat sesi. Selesaikan verifikasi email dengan Google ID token baru; jangan register akun kedua untuk memulihkan akun lama |
 | **409** di `/api/auth/google` | Email sudah dipakai saat register Google, atau OTP belum selesai | Untuk konflik email, login dengan metode akun yang sudah ada; untuk OTP, lanjutkan verifikasi |
 | **409** di `/api/forgot-password` | Email terkait akun Google | Arahkan ke Google Sign-In; tidak ada OTP reset |
 | **503** di `/api/forgot-password` | Pengiriman OTP email gagal | Tampilkan gagal kirim dan minta mencoba lagi nanti |

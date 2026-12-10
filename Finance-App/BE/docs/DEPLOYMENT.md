@@ -108,12 +108,23 @@ server. Jangan menonaktifkannya untuk production.
       tetap tidak berubah; penautan Google tidak tersedia.
 - [ ] Pastikan endpoint web dan API untuk link/relink Google sudah tidak
       terdaftar, dan Google ID yang masih tersimpan dapat login.
-- [ ] Ganti dan verifikasi email akun Google, lalu pastikan Google ID lama
-      terhapus dan login Google lama membalas `404`; reset password dengan email
-      baru harus memungkinkan login lokal.
+- [ ] Ganti email akun Google, verifikasi OTP dengan Google ID token baru yang
+      emailnya cocok, lalu pastikan Google ID baru tersimpan, Google lama membalas
+      `404`, dan Google baru dapat login tanpa reset password.
+- [ ] Ulangi verifikasi dengan Google token yang emailnya berbeda dan token
+      `sub` yang sudah dipakai akun lain; masing-masing harus `422` dan tidak
+      boleh mengganti email maupun Google ID lama.
+- [ ] Verifikasi email akun lokal tanpa `google_id` hanya memakai OTP; pastikan
+      password lokal lama tetap dapat dipakai dengan email baru.
+- [ ] Verifikasi ulang email yang sama dan ganti nomor telepon; pastikan Google ID
+      tidak berubah dan tidak ada prompt reset password.
 - [ ] Uji klien mobile: hanya token Sanctum dari response `/api/auth/google`
       dipakai sebagai Bearer; Google ID token atau fallback offline tidak boleh
       dianggap sesi backend.
+- [ ] Setelah UI web selesai diintegrasikan, uji perubahan email dari halaman
+      akun: OTP, pemilihan Google baru, CSRF/session, response replacement, dan
+      login berikutnya dengan Google baru. Jangan tandai web flow siap jika UI
+      masih belum mengirim OTP dan `google_id_token`.
 - [ ] Uji email lokal → OTP diterima, kedaluwarsa setelah 10 menit, percobaan
       salah berhenti setelah 5 kali, dan OTP yang benar dapat mengubah password.
 - [ ] Uji akun lokal berbasis nomor → OTP WhatsApp dapat dipakai untuk reset,

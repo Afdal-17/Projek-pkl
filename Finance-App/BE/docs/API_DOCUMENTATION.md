@@ -266,18 +266,90 @@ kontak aktif. Kirim perubahan lewat `PATCH /api/account`; respons **202** berisi
 metode lainnya. Email diverifikasi lewat OTP email; telepon lewat OTP WhatsApp.
 Kode berlaku 10 menit dan maksimal 5 percobaan. Kontak baru menjadi aktif hanya
 setelah verifikasi sukses; kontak lama tetap aktif sampai saat itu.
-Jika email baru berhasil diverifikasi pada akun yang memiliki `google_id`, backend
-menghapus Google ID lama dalam transaksi yang sama. Login Google dengan akun lama
-kemudian ditolak; gunakan email baru untuk meminta reset password dan login dengan
-password lokal. Respons verifikasi memuat `google_sign_in_disabled: true` agar
-frontend dapat menjelaskan perubahan metode login kepada pengguna. Google ID
-tidak diganti otomatis dan penautan Google tetap tidak tersedia.
+Jika email baru berhasil diverifikasi pada akun yang memiliki `google_id`, klien
+juga wajib mengirim `google_id_token` untuk Google baru. Backend memastikan email
+terverifikasi di token sama dengan tujuan OTP, lalu mengganti `google_id` lama
+dengan identitas Google baru dalam transaksi yang sama. Login Google lama
+berikutnya ditolak; login dengan Google baru tetap tersedia tanpa membuat
+password lokal. Response memuat `google_sign_in_replaced: true` dan
+`google_sign_in_disabled: false`. Untuk akun tanpa `google_id`, token Google
+tidak diperlukan dan perubahan email tetap memakai OTP seperti biasa.
 
-Aturan ini berlaku untuk web dan mobile: jangan membuat sesi baru dari Google
-ID token lama setelah backend menolak login. Web harus menampilkan pesan verifikasi
-profil; mobile harus menampilkan pesan `message`/`google_sign_in_disabled` dan
-mengarahkan pengguna ke alur Lupa Password dengan email baru. Token Google tidak
-menggantikan token sesi Sanctum.
+#### Kontrak request verifikasi email akun Google
+
+Urutan klien:
+
+1. Pengguna yang sudah login mengirim email baru melalui `PATCH /api/account`.
+   Jangan mengubah kontak aktif secara lokal; response `202` berarti OTP
+   dikirim dan alamat baru masih pending.
+2. Klien meminta pengguna memilih/login dengan akun Google yang emailnya sama
+   dengan tujuan OTP. Ambil Google ID token dari proses Google Sign-In.
+3. Kirim OTP dan ID token baru ke endpoint verifikasi. Token harus mewakili
+   Google account yang sama dengan email tujuan, dan email Google harus berstatus
+   terverifikasi.
+4. Perbarui state profil dari response `200`. Jangan menyimpan Google ID token
+   sebagai token aplikasi; token tersebut hanya bukti untuk mengganti identitas.
+
+Request API membutuhkan Sanctum token yang sedang digunakan untuk sesi akun:
+
+```http
+POST /api/account/contact-verifications/verify
+Authorization: Bearer <SANCTUM_TOKEN>
+Accept: application/json
+Content-Type: application/json
+
+{
+  "type": "email",
+  "code": "481926",
+  "google_id_token": "<ID token Google baru>"
+}
+```
+
+`google_id_token` wajib hanya jika email benar-benar berubah pada akun yang
+memiliki `google_id`. Token diverifikasi backend (signature, issuer, audience,
+masa berlaku, `email_verified`, `email`, dan `sub`). Email dinormalisasi sebelum
+dicocokkan; klien tidak dapat menetapkan `google_id` dengan mengirim subject
+terpisah. Jika token tidak cocok, subject sudah dipakai akun lain, OTP salah,
+atau OTP kedaluwarsa, transaksi tidak mengganti email maupun Google ID.
+Kegagalan token tidak menghabiskan percobaan OTP; kode salah menambah penghitung
+percobaan, dan challenge dihapus setelah batas lima percobaan atau masa berlaku
+habis.
+
+Response sukses untuk penggantian Google:
+
+```json
+{
+  "message": "Email berhasil diverifikasi dan login Google diperbarui ke akun Google baru.",
+  "status": "verified",
+  "type": "email",
+  "google_sign_in_disabled": false,
+  "google_sign_in_replaced": true,
+  "contact": {
+    "email": "baru@gmail.com",
+    "email_verified_at": "2026-12-08T09:00:00+00:00",
+    "nomor_telepon": null,
+    "nomor_telepon_verified_at": null
+  }
+}
+```
+
+Setelah sukses, Google ID lama tidak lagi cocok dengan akun Finance sehingga
+login dengan Google lama membalas `404`; Google baru dapat dipakai login melalui
+`POST /api/auth/google`. Sanctum token sesi yang sedang aktif tidak diganti oleh
+request ini.
+
+| Status | Arti dan tindakan klien |
+|---|---|
+| `200` | Verifikasi berhasil. Terapkan `contact`; jika `google_sign_in_replaced` true, tetap gunakan login Google dan jangan tampilkan reset-password wajib. |
+| `401` | Sanctum sesi tidak valid, atau Google ID token invalid/kedaluwarsa. Jangan ubah state; login ulang atau minta Google Sign-In baru sesuai pesannya. |
+| `422` | OTP/field tidak valid, `google_id_token` belum dikirim untuk akun Google, email token tidak cocok, atau Google ID sudah dipakai. Tampilkan `errors`; jangan buang tantangan OTP. |
+| `429` | Batas verifikasi tercapai; hormati `Retry-After` dan jangan retry otomatis. |
+| `503` | Google key service sementara tidak tersedia; minta pengguna mencoba lagi, tanpa mengubah kontak aktif. |
+
+Untuk akun lokal (`google_id` null), kirim `{ "type": "email", "code": "..." }`
+tanpa `google_id_token`. Password yang sudah dipakai akun tetap berlaku dengan
+email baru. Verifikasi nomor telepon juga tidak memerlukan atau mengganti Google
+ID.
 
 ```json
 POST /api/account/contact-verifications/verify
@@ -313,13 +385,41 @@ session login, dan `X-CSRF-TOKEN`: `PATCH /account` serta
 status melalui session. `GET /account` memuat profil serta tantangan yang masih
 aktif untuk ditampilkan di halaman akun. Web harus menampilkan input OTP setelah
 `202` dan hanya menampilkan kontak baru setelah verifikasi sukses `200`.
+Untuk perubahan email akun Google, kirim `google_id_token` akun Google baru
+bersama OTP pada request verifikasi. Email pada Google token harus cocok dengan
+email tujuan; Google ID akun akan diganti tanpa meminta password lokal. Untuk
+request session, sertakan field yang sama pada form POST, bersama session login
+dan `X-CSRF-TOKEN`; jika memakai `Accept: application/json`, response mengikuti
+kontrak JSON di atas.
 
-Endpoint penautan Google telah dihapus dari API dan web. Nilai `google_id` yang
-sudah tersimpan tetap berlaku sampai pengguna mengganti dan memverifikasi alamat
-email Finance. Setelah perubahan email terverifikasi, Google ID lama dihapus;
-akun menggunakan email baru dan password lokal. Pemulihan password melalui email
-baru tersedia sesudah Google ID dilepas. Akun lokal tidak dapat menautkan atau
-mengganti akun Google.
+Urutan web:
+
+1. `PATCH /account` memulai tantangan email dan mengembalikan `202`.
+2. Tampilkan alamat tujuan OTP yang dimasking dan input kode; email lama tetap
+   kontak aktif selama challenge pending.
+3. Jika akun memiliki `google_id`, gunakan Google Sign-In yang memiliki audience
+   `GOOGLE_CLIENT_ID` untuk mengambil ID token dari Google account baru. Email di
+   token harus sama dengan email tujuan OTP. Email/subject dari input form bukan
+   bukti kepemilikan.
+4. Kirim form `type=email`, `code`, dan `google_id_token` ke
+   `POST /account/contact-verifications/verify`. Sukses AJAX memberi `200` dan
+   `google_sign_in_replaced: true`; tanpa `Accept: application/json`, redirect
+   membawa flash status `email-verified-google-sign-in-replaced`.
+5. Tampilkan notifikasi bahwa Google baru aktif, lalu render email dari response.
+   Jangan arahkan ke reset password dan jangan menghapus sesi web yang sedang
+   aktif.
+
+**Status halaman web repository:** route backend dan flash notification sudah
+tersedia, tetapi halaman akun Blade saat ini belum menyediakan seluruh UI
+interaktif untuk input OTP serta pengambilan/pengiriman Google ID token baru.
+Frontend web harus melengkapi kontrol tersebut sebelum alur ini dapat dipakai
+end-to-end dari halaman akun.
+
+Endpoint penautan/switch Google umum tetap tidak tersedia. Dalam alur perubahan
+email terverifikasi, akun Google dapat mengganti identitasnya secara terbatas
+dengan ID token Google yang emailnya sama dengan email tujuan OTP. Ini tidak
+mengubah kebijakan akun lokal dan tidak mengizinkan penautan hanya berdasarkan
+kesamaan email.
 
 Pemulihan password WhatsApp memerlukan akun yang sudah menyelesaikan verifikasi
 akun dan tidak memiliki `google_id`. Untuk nomor lama dengan

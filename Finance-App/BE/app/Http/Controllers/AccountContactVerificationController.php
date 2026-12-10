@@ -3,10 +3,15 @@
 namespace App\Http\Controllers;
 
 use App\Services\AccountContactVerificationService;
+use App\Services\GoogleIdTokenVerifier;
 use App\Services\OtpDeliveryException;
+use Firebase\JWT\BeforeValidException;
+use Firebase\JWT\ExpiredException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use RuntimeException;
+use UnexpectedValueException;
 
 class AccountContactVerificationController extends Controller
 {
@@ -78,17 +83,43 @@ class AccountContactVerificationController extends Controller
             ->with('contact_verification', $result);
     }
 
-    public function verify(Request $request, AccountContactVerificationService $service): JsonResponse|RedirectResponse
+    public function verify(
+        Request $request,
+        AccountContactVerificationService $service,
+        GoogleIdTokenVerifier $googleVerifier,
+    ): JsonResponse|RedirectResponse
     {
         $validated = $request->validate([
             'type' => ['required', 'in:email,phone'],
             'code' => ['required', 'string', 'digits:6'],
+            'google_id_token' => ['nullable', 'string', 'max:8192'],
         ]);
 
-        $result = $service->verify($request->user(), $validated['type'], $validated['code']);
-        $message = $result['google_sign_in_disabled']
-            ? 'Email berhasil diverifikasi. Login Google lama dinonaktifkan; gunakan Lupa Password untuk membuat password dengan email baru.'
-            : 'Kontak berhasil diverifikasi.';
+        $googleClaims = null;
+        $googleIdToken = $validated['google_id_token'] ?? null;
+        if (\is_string($googleIdToken) && trim($googleIdToken) !== '') {
+            try {
+                $googleClaims = $googleVerifier->verify($googleIdToken);
+            } catch (ExpiredException|BeforeValidException|UnexpectedValueException|\InvalidArgumentException $e) {
+                return $this->googleTokenFailed($request, 'Google ID token tidak valid atau sudah kedaluwarsa.', 401);
+            } catch (RuntimeException $e) {
+                report($e);
+
+                return $this->googleTokenFailed($request, 'Layanan autentikasi Google sedang tidak tersedia.', 503);
+            }
+        }
+
+        $result = $service->verify(
+            $request->user(),
+            $validated['type'],
+            $validated['code'],
+            $googleClaims,
+        );
+        $message = match (true) {
+            $result['google_sign_in_replaced'] => 'Email berhasil diverifikasi dan login Google diperbarui ke akun Google baru.',
+            $result['google_sign_in_disabled'] => 'Login Google dinonaktifkan.',
+            default => 'Kontak berhasil diverifikasi.',
+        };
 
         if ($request->expectsJson()) {
             return response()->json([
@@ -98,9 +129,20 @@ class AccountContactVerificationController extends Controller
         }
 
         return redirect()->route('account')
-            ->with('status', $result['google_sign_in_disabled']
-                ? 'email-verified-google-sign-in-disabled'
-                : 'contact-verified');
+            ->with('status', match (true) {
+                $result['google_sign_in_replaced'] => 'email-verified-google-sign-in-replaced',
+                $result['google_sign_in_disabled'] => 'email-verified-google-sign-in-disabled',
+                default => 'contact-verified',
+            });
+    }
+
+    private function googleTokenFailed(Request $request, string $message, int $status): JsonResponse|RedirectResponse
+    {
+        if ($request->expectsJson()) {
+            return response()->json(['message' => $message], $status);
+        }
+
+        return back()->withErrors(['google_id_token' => $message]);
     }
 
     private function deliveryFailed(Request $request): JsonResponse|RedirectResponse

@@ -129,13 +129,14 @@ class AccountContactVerificationService
     }
 
     /**
-     * @return array{status: string, type: string, contact: array<string, mixed>}
+     * @param  array<string, mixed>|null  $googleClaims
+     * @return array{status: string, type: string, google_sign_in_disabled: bool, google_sign_in_replaced: bool, contact: array<string, mixed>}
      */
-    public function verify(User $user, string $type, string $code): array
+    public function verify(User $user, string $type, string $code, ?array $googleClaims = null): array
     {
         $this->validateType($type);
 
-        $result = DB::transaction(function () use ($user, $type, $code): array {
+        $result = DB::transaction(function () use ($user, $type, $code, $googleClaims): array {
             $challenge = UserContactVerification::query()
                 ->where('id_user', $user->id_user)
                 ->where('type', $type)
@@ -173,21 +174,54 @@ class AccountContactVerificationService
             $this->ensureAvailable($account, $type, $challenge->value);
 
             if ($type === 'email') {
-                $emailChanged = ! is_string($account->email)
+                $emailChanged = ! \is_string($account->email)
                     || $this->normalize('email', $account->email) !== $challenge->value;
-                $googleSignInDisabled = $emailChanged && $account->google_id !== null;
+                $googleSignInReplaced = $emailChanged && $account->google_id !== null;
 
                 $changes = [
                     'email' => $challenge->value,
                     'email_verified_at' => now(),
                 ];
-                if ($googleSignInDisabled) {
-                    $changes['google_id'] = null;
+                if ($googleSignInReplaced) {
+                    if ($googleClaims === null) {
+                        throw ValidationException::withMessages([
+                            'google_id_token' => 'Login Google baru harus diverifikasi untuk mengganti email akun ini.',
+                        ]);
+                    }
+
+                    $googleEmail = $googleClaims['email'] ?? null;
+                    $googleId = $googleClaims['sub'] ?? null;
+                    if (! \is_string($googleEmail)
+                        || $this->normalize('email', $googleEmail) !== $challenge->value) {
+                        throw ValidationException::withMessages([
+                            'google_id_token' => 'Email pada akun Google harus sama dengan email baru yang diverifikasi.',
+                        ]);
+                    }
+
+                    if (! \is_string($googleId) || trim($googleId) === '') {
+                        throw ValidationException::withMessages([
+                            'google_id_token' => 'Identitas akun Google tidak valid.',
+                        ]);
+                    }
+
+                    $googleIdInUse = User::query()
+                        ->where('google_id', $googleId)
+                        ->where('id_user', '!=', $account->id_user)
+                        ->exists();
+                    if ($googleIdInUse) {
+                        throw ValidationException::withMessages([
+                            'google_id_token' => 'Akun Google ini sudah digunakan oleh akun Finance lain.',
+                        ]);
+                    }
+
+                    $changes['google_id'] = $googleId;
                 }
 
                 $account->forceFill($changes)->save();
+                $googleSignInDisabled = false;
             } else {
                 $googleSignInDisabled = false;
+                $googleSignInReplaced = false;
                 $account->forceFill([
                     'nomor_telepon' => $challenge->value,
                     'nomor_telepon_verified_at' => now(),
@@ -200,6 +234,7 @@ class AccountContactVerificationService
                 'account' => $account->fresh(),
                 'type' => $type,
                 'google_sign_in_disabled' => $googleSignInDisabled,
+                'google_sign_in_replaced' => $googleSignInReplaced,
             ];
         });
 
@@ -221,6 +256,7 @@ class AccountContactVerificationService
             'status' => 'verified',
             'type' => $type,
             'google_sign_in_disabled' => $result['google_sign_in_disabled'],
+            'google_sign_in_replaced' => $result['google_sign_in_replaced'],
             'contact' => [
                 'email' => $account->email,
                 'email_verified_at' => $account->email_verified_at?->toIso8601String(),

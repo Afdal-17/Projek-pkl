@@ -123,6 +123,11 @@
             Gunakan fitur Lupa Password untuk membuat password dengan email baru.
         </div>
     @endif
+    @if (session('status') === 'email-verified-google-sign-in-replaced')
+        <div class="mb-6 rounded-xl border border-income/30 bg-income-soft p-4 text-sm text-income">
+            Email berhasil diverifikasi. Login Google sekarang menggunakan akun Google baru.
+        </div>
+    @endif
 
     {{-- Pop-up notifikasi berhasil simpan profile / konversi mata uang --}}
     <div x-cloak x-show="showPopup" x-transition class="fixed inset-0 z-50 flex items-center justify-center bg-black/40">

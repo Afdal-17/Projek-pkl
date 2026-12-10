@@ -12,10 +12,11 @@ Pengujian dilakukan menggunakan **Laravel Testing Suite** (mencakup *Feature Tes
 
 ## 2. Ringkasan Hasil Pengujian Terkini
 
-* **Total Test Suite:** 148 test cases
-* **Total Assertions (Pemeriksaan Logika):** 744 assertions
+* **Total Test Suite:** 196 test cases
+* **Total Assertions (Pemeriksaan Logika):** 1032 assertions
+* **Tanggal Pengujian:** 2026-12-08
 * **Status Keseluruhan:** **100% LULUS (PASSED)** 🟢
-* **Durasi Eksekusi:** 30.87 detik
+* **Durasi Eksekusi:** 23.72 detik
 
 ---
 
@@ -29,6 +30,9 @@ Pengujian dilakukan menggunakan **Laravel Testing Suite** (mencakup *Feature Tes
    * Pesan OTP WhatsApp berbahasa Inggris.
    * Pembatasan akun yang diblokir (*Banned user check*).
    * Google OAuth & Mobile Google API login.
+   * Penggantian email akun Google: OTP dan Google ID token baru wajib cocok,
+     Google ID lama ditolak, Google ID baru dapat login tanpa reset password;
+     akun lokal dan perubahan telepon tidak memicu penggantian Google ID.
 
 2. **Modul Keuangan & Dompet (`Wallet` & `Transaksi`):**
    * Pembuatan dompet dengan saldo awal (otomatis mencatat transaksi ledger).

@@ -78,6 +78,12 @@ Sebelum menjalankan proyek, pastikan komputer Anda telah terinstal:
    dashboard provider, perbarui `.env`, lalu jalankan `php artisan config:clear`.
    Untuk OAuth, bila membuat client baru, daftarkan redirect URI yang digunakan
    backend dan perbarui Client ID sekaligus secret.
+   `GOOGLE_CLIENT_ID` harus menjadi audience Google ID token; mobile memakai
+   Web Client ID yang sama sebagai `serverClientId`. Untuk detail login Google
+   dan penggantian Google ID setelah email Finance diverifikasi, ikuti
+   [kontrak API](./API_DOCUMENTATION.md),
+   [konfigurasi frontend](./FRONTEND_CONFIGURATION.md), dan
+   [panduan mobile](./MOBILE_INTEGRATION.md).
 
 8. **Jalankan Server Backend**:
    ```bash
@@ -112,7 +118,7 @@ Untuk membuktikan bahwa seluruh sistem berjalan normal dan bebas bug, Anda dapat
 cd BE
 php artisan test
 ```
-*(Hasil terverifikasi saat ini: 148 test sukses / Passed, 744 assertions; durasi
+*(Hasil terverifikasi saat ini: 196 test sukses / Passed, 1032 assertions; durasi
 bergantung pada mesin.)*
 
 ---

@@ -2,6 +2,7 @@
 
 namespace Tests\Feature\Auth;
 
+use App\Mail\AccountContactVerificationMail;
 use App\Mail\KodeVerifikasiMail;
 use App\Models\User;
 use App\Services\GoogleIdTokenVerifier;
@@ -257,6 +258,151 @@ class GoogleMobileAuthTest extends TestCase
             'mode' => 'login',
         ])->assertNotFound();
 
+        $this->assertSame('previous-google-sub', $user->fresh()->google_id);
+    }
+
+    public function test_verified_email_change_replaces_google_identity_without_password_reset(): void
+    {
+        Mail::fake();
+        $user = User::factory()->create([
+            'email' => 'mobile@example.test',
+            'google_id' => 'previous-google-sub',
+            'status' => true,
+            'email_verified_at' => now(),
+            'otp_verified_at' => now(),
+        ]);
+        Sanctum::actingAs($user);
+
+        $this->patchJson('/api/account', [
+            'name' => $user->nama,
+            'email' => 'next@example.test',
+            'currency' => 'USD',
+        ])->assertStatus(202)
+            ->assertJsonPath('type', 'email');
+
+        $code = null;
+        Mail::assertSent(AccountContactVerificationMail::class, function (AccountContactVerificationMail $mail) use (&$code): bool {
+            $code = $mail->kode;
+
+            return $mail->hasTo('next@example.test');
+        });
+
+        $newGoogleToken = $this->makeToken([
+            'email' => 'next@example.test',
+            'sub' => 'next-google-sub',
+        ]);
+
+        $this->postJson('/api/account/contact-verifications/verify', [
+            'type' => 'email',
+            'code' => $code,
+            'google_id_token' => $newGoogleToken,
+        ])->assertOk()
+            ->assertJsonPath('contact.email', 'next@example.test')
+            ->assertJsonPath('google_sign_in_disabled', false)
+            ->assertJsonPath('google_sign_in_replaced', true)
+            ->assertJsonPath('message', 'Email berhasil diverifikasi dan login Google diperbarui ke akun Google baru.');
+
+        $this->assertSame('next-google-sub', $user->fresh()->google_id);
+
+        $this->postJson('/api/auth/google', [
+            'id_token' => $this->makeToken([
+                'email' => 'mobile@example.test',
+                'sub' => 'previous-google-sub',
+            ]),
+            'mode' => 'login',
+        ])->assertNotFound();
+
+        $this->postJson('/api/auth/google', [
+            'id_token' => $newGoogleToken,
+            'mode' => 'login',
+        ])->assertOk()
+            ->assertJsonPath('user.id_user', $user->id_user);
+    }
+
+    public function test_email_change_rejects_google_token_for_a_different_email(): void
+    {
+        Mail::fake();
+        $user = User::factory()->create([
+            'email' => 'mobile@example.test',
+            'google_id' => 'previous-google-sub',
+            'status' => true,
+            'email_verified_at' => now(),
+            'otp_verified_at' => now(),
+        ]);
+        Sanctum::actingAs($user);
+
+        $this->patchJson('/api/account', [
+            'name' => $user->nama,
+            'email' => 'next@example.test',
+            'currency' => 'USD',
+        ])->assertStatus(202);
+
+        $code = null;
+        Mail::assertSent(AccountContactVerificationMail::class, function (AccountContactVerificationMail $mail) use (&$code): bool {
+            $code = $mail->kode;
+
+            return $mail->hasTo('next@example.test');
+        });
+
+        $this->postJson('/api/account/contact-verifications/verify', [
+            'type' => 'email',
+            'code' => $code,
+            'google_id_token' => $this->makeToken([
+                'email' => 'different@example.test',
+                'sub' => 'different-google-sub',
+            ]),
+        ])->assertUnprocessable()
+            ->assertJsonValidationErrors('google_id_token');
+
+        $this->assertSame('mobile@example.test', $user->fresh()->email);
+        $this->assertSame('previous-google-sub', $user->fresh()->google_id);
+        $this->assertDatabaseHas('user_contact_verifications', [
+            'id_user' => $user->id_user,
+            'type' => 'email',
+            'value' => 'next@example.test',
+        ]);
+    }
+
+    public function test_email_change_rejects_google_identity_already_owned_by_another_user(): void
+    {
+        Mail::fake();
+        $user = User::factory()->create([
+            'email' => 'mobile@example.test',
+            'google_id' => 'previous-google-sub',
+            'status' => true,
+            'email_verified_at' => now(),
+            'otp_verified_at' => now(),
+        ]);
+        User::factory()->create([
+            'email' => 'other@example.test',
+            'google_id' => 'already-used-google-sub',
+        ]);
+        Sanctum::actingAs($user);
+
+        $this->patchJson('/api/account', [
+            'name' => $user->nama,
+            'email' => 'next@example.test',
+            'currency' => 'USD',
+        ])->assertStatus(202);
+
+        $code = null;
+        Mail::assertSent(AccountContactVerificationMail::class, function (AccountContactVerificationMail $mail) use (&$code): bool {
+            $code = $mail->kode;
+
+            return $mail->hasTo('next@example.test');
+        });
+
+        $this->postJson('/api/account/contact-verifications/verify', [
+            'type' => 'email',
+            'code' => $code,
+            'google_id_token' => $this->makeToken([
+                'email' => 'next@example.test',
+                'sub' => 'already-used-google-sub',
+            ]),
+        ])->assertUnprocessable()
+            ->assertJsonValidationErrors('google_id_token');
+
+        $this->assertSame('mobile@example.test', $user->fresh()->email);
         $this->assertSame('previous-google-sub', $user->fresh()->google_id);
     }
 

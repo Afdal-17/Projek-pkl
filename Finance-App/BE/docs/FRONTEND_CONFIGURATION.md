@@ -73,18 +73,64 @@ membalas `404`.
 
 Jika email Google sudah dipakai akun Finance lain, `mode: "register"` membalas
 `409` tanpa mengirim OTP atau menautkan akun. Minta pengguna masuk dengan metode
-akun yang sudah ada. Penautan dan penggantian Google tidak tersedia. Google
-login/register tetap tersedia untuk akun Google yang berdiri sendiri; jangan
-menggabungkan akun hanya berdasarkan email dan jangan menyimpan token sebelum
-registrasi Google menyelesaikan OTP.
+akun yang sudah ada. Endpoint link/relink umum dan auto-link berdasarkan email
+tetap tidak tersedia. Penggantian Google hanya dimungkinkan dalam alur perubahan
+email terverifikasi yang dijelaskan berikut. Google login/register tetap tersedia
+untuk akun Google yang berdiri sendiri; jangan menggabungkan akun hanya
+berdasarkan email dan jangan menyimpan token sebelum registrasi Google
+menyelesaikan OTP.
 
-Jika email akun Finance diubah dan email baru berhasil diverifikasi, backend
-menghapus `google_id` lama. Google lama tidak dapat login ke akun Finance itu
-lagi. Akun tetap ada; arahkan pengguna ke Lupa Password dengan email baru untuk
-membuat password lokal. Web Laravel memakai OAuth Socialite. Klien Vue/mobile
-API harus mengirim Google `id_token` ke `/api/auth/google` dan menggunakan token
-Sanctum yang dikembalikan backend, bukan menjadikan Google `id_token` sebagai
-token aplikasi.
+Jika email akun Finance yang memiliki `google_id` diubah, setelah OTP pengguna
+juga harus membuktikan kepemilikan Google baru. Sertakan `google_id_token` pada
+request verifikasi email; email terverifikasi di token wajib sama dengan alamat
+tujuan OTP. Backend mengganti Google ID lama, sehingga Google lama ditolak dan
+Google baru tetap dapat login tanpa reset password. Akun lokal (`google_id`
+kosong) tidak memerlukan token Google. Web Laravel maupun klien Vue/mobile API
+harus menggunakan token Sanctum dari backend sebagai token sesi, bukan Google
+ID token.
+
+#### Urutan integrasi di frontend
+
+1. Pastikan pengguna sudah login ke akun Finance yang emailnya akan diubah.
+   Request verifikasi kontak tetap harus memakai session web atau Sanctum token
+   milik akun tersebut.
+2. Kirim email baru ke `PATCH /api/account` (atau `PATCH /account` untuk web).
+   Pada response `202`, tampilkan tujuan OTP yang dimasking dan biarkan email
+   lama tetap terlihat sebagai kontak aktif sampai verifikasi sukses.
+3. Jika akun Finance memiliki `google_id`, buka Google Sign-In dan minta
+   pengguna memilih akun yang alamatnya sama dengan email baru. Ambil hanya
+   Google ID token; jangan mengirim email atau `sub` sebagai klaim terpisah.
+4. Kirim `type`, `code`, dan `google_id_token` pada request verify. Untuk akun
+   lokal, kirim hanya `type` dan `code`. Jangan meminta password baru untuk akun
+   Google yang berhasil mengganti identitasnya.
+5. Setelah `200`, ganti state profil dari response. Jika
+   `google_sign_in_replaced: true`, tampilkan keberhasilan dan izinkan login
+   berikutnya dengan Google baru. Jangan menganggap token Sanctum aktif berubah.
+
+Jika email pada Google account yang dipilih tidak sama dengan tujuan OTP,
+backend mengembalikan `422` dan menyimpan kontak/Google ID lama tanpa perubahan.
+Tampilkan instruksi memilih akun Google yang benar; jangan otomatis meneruskan
+ke Lupa Password. Jika Google ID baru sudah dipakai akun Finance lain, tolak
+pergantian dan minta pengguna menyelesaikan konflik dengan akun tersebut.
+
+**Pengambilan token per platform:**
+
+- **Web:** gunakan Google Identity Services dengan Web Client ID yang sama
+  dengan `GOOGLE_CLIENT_ID`; properti `credential` pada callback adalah Google
+  ID token yang dikirim sebagai `google_id_token`. OAuth redirect Socialite
+  `/auth/google` tetap untuk login biasa, bukan untuk mengganti identitas di
+  akun yang sedang login.
+- **Mobile:** ambil `idToken` dari hasil Google Sign-In menggunakan Web Client
+  ID sebagai `serverClientId`. Kirim token hanya dalam request verify yang
+  sedang mengganti email.
+- Jangan memanggil `/api/auth/google` dengan `mode: "register"` sebagai cara
+  menautkan akun baru. Jangan panggil endpoint link/relink yang sudah dihapus.
+  Akun Google baru baru terikat setelah verify email+OTP berhasil.
+
+**Status web di repository:** halaman akun Blade saat ini belum menyediakan
+seluruh UI OTP dan Google Sign-In untuk memperoleh token pengganti. Kontrak di
+atas mendeskripsikan request/response backend yang harus diimplementasikan
+frontend; banner sukses bukan pengganti modal verifikasi yang lengkap.
 
 ### Reset password melalui web
 
@@ -93,8 +139,9 @@ yang memakai email menerima OTP melalui email; setelah mengirim form, browser
 diarahkan ke `/reset-password/otp` untuk mengisi kode dan password baru.
 Submit menggunakan session web dan CSRF. Jika email masih terikat ke akun Google,
 backend mengarahkan browser ke `/auth/google`; akun tersebut tidak menerima OTP
-reset. Jika Google ID sudah dicabut setelah email Finance diganti, pengguna dapat
-memakai email baru untuk reset password lokal.
+reset. Setelah email akun Google diganti melalui verifikasi OTP dan Google ID
+token baru, akun tersebut tetap menggunakan Google Sign-In; pengguna tidak perlu
+membuat password lokal.
 
 Untuk pemulihan nomor, form mengirim nomor telepon ke
 `POST /forgot-password/phone`; OTP dikirim via WhatsApp jika nomor memenuhi
@@ -261,11 +308,18 @@ Verifikasi menggunakan `POST /api/account/contact-verifications/verify`:
 ```
 
 Sukses `200` mengembalikan `status: "verified"` dan objek `contact` terbaru.
-Untuk email yang benar-benar berubah pada akun yang sebelumnya memakai Google,
-response juga memuat `google_sign_in_disabled: true` dan pesan bahwa Google lama
-tidak lagi dapat login. Tampilkan pesan tersebut dan arahkan pengguna untuk
-memakai Lupa Password dengan email baru agar dapat membuat password lokal.
-Verifikasi ulang alamat yang sama tidak melepaskan Google.
+Untuk email yang benar-benar berubah pada akun Google, sertakan
+`google_id_token` Google baru bersama OTP. Response memuat
+`google_sign_in_replaced: true`; Google ID lama berhenti berlaku, Google ID baru
+menjadi metode login akun, dan pengguna tidak perlu membuat password lokal.
+Email pada token harus sama dengan email yang menunggu verifikasi. Perubahan
+email akun lokal tidak memerlukan token Google; verifikasi ulang email yang sama
+juga tidak mengganti Google ID.
+
+Jangan menyimpan Google ID token ke secure storage sebagai token sesi dan jangan
+mengirimkannya pada `Authorization: Bearer`. Token itu hanya digunakan sekali
+untuk verifikasi identitas pengganti. Gunakan Sanctum token yang sudah aktif
+untuk request verify dan untuk endpoint privat berikutnya.
 Untuk mengulang pengiriman, kirim `POST /api/account/contact-verifications/resend`
 dengan `{ "type": "email" }` atau `{ "type": "phone" }`. Untuk meminta OTP
 secara eksplisit—misalnya verifikasi ulang nomor lama—gunakan
@@ -373,5 +427,8 @@ Future<void> verifyOtp(int userId, String kode) async {
 - [ ] Registrasi Google menyelesaikan OTP sebelum token Sanctum disimpan.
 - [ ] Perubahan email/telepon menangani respons `202`, menampilkan OTP, dan
       hanya memperbarui tampilan kontak setelah verifikasi `200`.
-- [ ] Jika verifikasi email mengembalikan `google_sign_in_disabled: true`, tampilkan
-      pesan backend dan arahkan pengguna membuat password lewat reset password email.
+- [ ] Untuk akun Google yang mengganti email, kirim `google_id_token` Google baru
+      pada verifikasi OTP; pastikan response `google_sign_in_replaced: true` tidak
+      diarahkan ke Lupa Password.
+- [ ] Jika email pada Google token tidak cocok, tampilkan error `422` dan biarkan
+      challenge OTP tetap dapat dicoba dengan token dari akun Google yang benar.

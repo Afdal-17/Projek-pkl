@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Mail\AccountContactVerificationMail;
 use App\Models\User;
 use App\Models\UserContactVerification;
+use App\Services\GoogleIdTokenVerifier;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Mail;
@@ -21,7 +22,6 @@ class AccountContactVerificationTest extends TestCase
         $user = User::factory()->create([
             'email' => 'current@example.test',
             'email_verified_at' => now(),
-            'google_id' => 'previous-google-sub',
         ]);
         Sanctum::actingAs($user);
 
@@ -54,12 +54,12 @@ class AccountContactVerificationTest extends TestCase
         ])->assertOk()
             ->assertJsonPath('status', 'verified')
             ->assertJsonPath('contact.email', 'next@example.test')
-            ->assertJsonPath('google_sign_in_disabled', true)
-            ->assertJsonPath('message', 'Email berhasil diverifikasi. Login Google lama dinonaktifkan; gunakan Lupa Password untuk membuat password dengan email baru.');
+            ->assertJsonPath('google_sign_in_disabled', false)
+            ->assertJsonPath('google_sign_in_replaced', false)
+            ->assertJsonPath('message', 'Kontak berhasil diverifikasi.');
 
         $this->assertSame('next@example.test', $user->fresh()->email);
         $this->assertNotNull($user->fresh()->email_verified_at);
-        $this->assertNull($user->fresh()->google_id);
         $this->assertDatabaseMissing('user_contact_verifications', ['id_user' => $user->id_user]);
 
         $this->postJson('/api/forgot-password', [
@@ -67,7 +67,45 @@ class AccountContactVerificationTest extends TestCase
         ])->assertOk();
     }
 
-    public function test_web_email_change_notifies_user_that_old_google_login_was_disabled(): void
+    public function test_google_account_email_change_requires_a_new_google_id_token(): void
+    {
+        Mail::fake();
+        $user = User::factory()->create([
+            'email' => 'current@example.test',
+            'email_verified_at' => now(),
+            'google_id' => 'previous-google-sub',
+        ]);
+        Sanctum::actingAs($user);
+
+        $this->patchJson('/api/account', [
+            'name' => $user->nama,
+            'email' => 'next@example.test',
+            'currency' => 'USD',
+        ])->assertStatus(202);
+
+        $code = null;
+        Mail::assertSent(AccountContactVerificationMail::class, function (AccountContactVerificationMail $mail) use (&$code): bool {
+            $code = $mail->kode;
+
+            return $mail->hasTo('next@example.test');
+        });
+
+        $this->postJson('/api/account/contact-verifications/verify', [
+            'type' => 'email',
+            'code' => $code,
+        ])->assertUnprocessable()
+            ->assertJsonValidationErrors('google_id_token');
+
+        $this->assertSame('current@example.test', $user->fresh()->email);
+        $this->assertSame('previous-google-sub', $user->fresh()->google_id);
+        $this->assertDatabaseHas('user_contact_verifications', [
+            'id_user' => $user->id_user,
+            'type' => 'email',
+            'value' => 'next@example.test',
+        ]);
+    }
+
+    public function test_web_email_change_replaces_google_sign_in_with_new_verified_identity(): void
     {
         Mail::fake();
         $user = User::factory()->create([
@@ -76,6 +114,14 @@ class AccountContactVerificationTest extends TestCase
             'google_id' => 'previous-google-sub',
         ]);
         $this->actingAs($user);
+        $this->mock(GoogleIdTokenVerifier::class)
+            ->shouldReceive('verify')
+            ->once()
+            ->with('new-google-id-token')
+            ->andReturn([
+                'email' => 'next@example.test',
+                'sub' => 'new-google-sub',
+            ]);
 
         $this->post(route('account.contact-verifications.store'), [
             'type' => 'email',
@@ -92,14 +138,14 @@ class AccountContactVerificationTest extends TestCase
         $this->post(route('account.contact-verifications.verify'), [
             'type' => 'email',
             'code' => $code,
+            'google_id_token' => 'new-google-id-token',
         ])->assertRedirect(route('account'))
-            ->assertSessionHas('status', 'email-verified-google-sign-in-disabled');
+            ->assertSessionHas('status', 'email-verified-google-sign-in-replaced');
 
         $this->get(route('account'))->assertOk()
-            ->assertSee('Login Google lama sudah dinonaktifkan')
-            ->assertSee('Lupa Password');
+            ->assertSee('Login Google sekarang menggunakan akun Google baru.');
 
-        $this->assertNull($user->fresh()->google_id);
+        $this->assertSame('new-google-sub', $user->fresh()->google_id);
     }
 
     public function test_reverifying_the_same_email_keeps_existing_google_sign_in(): void

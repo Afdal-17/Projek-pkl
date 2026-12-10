@@ -16,10 +16,44 @@ Alur OAuth web Socialite tetap memakai `GOOGLE_CLIENT_ID`,
 `GOOGLE_CLIENT_SECRET`, dan `GOOGLE_REDIRECT_URI` seperti sebelumnya.
 Callback web juga hanya login dengan Google ID yang sudah terdaftar. Email yang
 cocok dengan akun lokal tidak menautkan atau mengautentikasi akun otomatis.
-Penautan dan penggantian Google ke akun lokal telah dinonaktifkan; registrasi
-Google tetap membuat akun mandiri. Jika email akun yang memiliki `google_id`
-diganti dan diverifikasi, Google ID lama dihapus; pengguna perlu memakai Lupa
-Password dengan email baru untuk membuat password lokal.
+Endpoint link/relink umum dan auto-link ke akun lokal telah dinonaktifkan;
+registrasi Google tetap membuat akun mandiri. Pengecualian terbatas berlaku
+ketika pengguna yang sudah login mengganti email: setelah OTP, pengguna juga
+memverifikasi Google ID token baru yang emailnya cocok dengan email tujuan.
+Backend mengganti Google ID lama; Google lama tidak bisa login lagi dan
+pengguna tidak perlu membuat password lokal.
+
+## Alur perubahan email akun Google
+
+Perubahan email akun Google bukan endpoint link/relink umum. Pengguna harus
+memiliki sesi Finance yang sah, lalu membuktikan dua hal secara terpisah:
+kepemilikan email baru melalui OTP dan kepemilikan Google account baru melalui
+Google ID token. Urutannya:
+
+1. `PATCH /api/account` membuat challenge OTP email dan membalas `202`.
+   Kontak lama dan Google ID lama tetap aktif selama challenge belum berhasil.
+2. Klien memperoleh Google ID token dari Google account yang emailnya sama
+   dengan email tujuan OTP. Email dan `sub` tidak boleh dikirim sebagai field
+   kepercayaan terpisah.
+3. `POST /api/account/contact-verifications/verify` mengirim `type`, `code`,
+   `google_id_token`, serta autentikasi sesi Finance yang sudah ada.
+4. Backend memvalidasi OTP, signature/issuer/audience/masa berlaku token,
+   `email_verified`, kecocokan email, dan keunikan `sub`; dalam satu transaksi
+   backend mengubah email, timestamp verifikasi, dan `google_id`.
+5. Response `200` memberi `google_sign_in_replaced: true`. Google ID lama tidak
+   lagi dapat login (`404`); Google baru dapat login tanpa membuat password
+   lokal. Sesi Finance yang sedang aktif tetap berlaku.
+
+Jika validasi token gagal atau email tidak cocok, endpoint tidak mengubah email
+atau Google ID. Challenge OTP tetap dapat dicoba lagi sampai kedaluwarsa. Akun
+lokal tanpa `google_id` tidak mengirim `google_id_token`; password yang sudah
+ada tetap berlaku setelah email diubah. Verifikasi ulang email yang sama dan
+perubahan nomor telepon juga tidak mengganti Google ID.
+
+Lihat contoh payload, response, error, dan kewajiban UI pada
+[kontrak API](./API_DOCUMENTATION.md),
+[panduan frontend web](./FRONTEND_CONFIGURATION.md), serta
+[panduan integrasi mobile](./MOBILE_INTEGRATION.md).
 
 ## Konfigurasi Google
 
@@ -86,9 +120,11 @@ Akun aktif yang sudah tertaut ke Google ID yang sama dapat login. Login mencari
 akun hanya berdasarkan Google ID (`sub`), bukan email. Jika email Google sudah
 dipakai akun Finance, login tidak menghubungkan akun otomatis; `mode=login`
 membalas `404`, sedangkan `mode=register` membalas `409` tanpa membuat akun atau
-mengirim OTP. Pengguna harus login dengan metode akun yang sudah ada. Endpoint penautan/relink Google tidak tersedia. Nilai `google_id` yang masih
-tersimpan tetap dapat dipakai login sampai email Finance baru berhasil
-diverifikasi; setelah itu Google ID dicabut.
+mengirim OTP. Pengguna harus login dengan metode akun yang sudah ada. Endpoint
+penautan/relink Google umum tidak tersedia. Saat email Finance akun Google
+berubah, verifikasi email juga harus menyertakan Google ID token baru yang
+emailnya sama dengan tujuan OTP; backend mengganti identitas Google secara
+atomik.
 
 ## Verifikasi Token
 
@@ -110,9 +146,9 @@ log, sementara respons klien tidak memuat detail exception.
 - `sub` token menjadi `google_id`; email dinormalisasi ke huruf kecil.
 - Akun baru dibuat dengan status pending dan mengikuti alur OTP yang sudah ada.
 - Login hanya mencocokkan Google ID; kesamaan email tidak menautkan akun otomatis.
-- Endpoint link dan switch Google telah dihapus. `google_id` lama dipertahankan
-  sampai email Finance diubah dan diverifikasi; setelah itu Google ID dicabut dan
-  pengguna dapat membuat password lewat reset password menggunakan email baru.
+- Endpoint link dan switch Google umum telah dihapus. Saat email Finance akun
+  Google diubah, `google_id` diganti hanya jika OTP dan Google ID token baru
+  dengan email yang sama berhasil diverifikasi.
 - Akun yang masa blokirnya telah lewat 30 hari dibuka kembali sebelum pemeriksaan
   status login.
 - Respons login hanya memuat field profil yang diperlukan; field internal user

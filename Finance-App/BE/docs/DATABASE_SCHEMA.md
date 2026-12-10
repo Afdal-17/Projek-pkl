@@ -46,7 +46,7 @@ Menyimpan informasi profil, kredensial, role, dan status keamanan pengguna.
 * `email_verified_at` (TIMESTAMP, nullable)
 * `nomor_telepon_verified_at` (TIMESTAMP, nullable; bukti verifikasi nomor telepon yang sedang tersimpan)
 * `otp_channel` (VARCHAR, nullable; kanal OTP registrasi: `email` atau `whatsapp`)
-* `google_id` (VARCHAR, nullable, unique - untuk login Google; dihapus setelah email Finance baru berhasil diverifikasi)
+* `google_id` (VARCHAR, nullable, unique - Google `sub` untuk login; saat email Finance akun Google diganti, nilainya diganti secara atomik hanya setelah OTP dan Google ID token baru dengan email yang cocok diverifikasi)
 * `mata_uang` (VARCHAR, default: `USD`; migration baru tidak mengubah preferensi user yang sudah tersimpan)
 * `banned_at`, `ban_reason` (untuk fitur hukuman banned admin)
 
