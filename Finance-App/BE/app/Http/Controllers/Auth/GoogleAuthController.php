@@ -90,8 +90,12 @@ class GoogleAuthController extends Controller
                 }
             }
 
+            [$nama, $originalName, $nameAdjusted] = $this->resolveUniqueGoogleName(
+                $googleUser->getName() ?: $googleUser->getNickname() ?: 'Google User'
+            );
+
             $user = User::create([
-                'nama' => $googleUser->getName() ?: $googleUser->getNickname() ?: 'Google User',
+                'nama' => $nama,
                 'email' => $email,
                 'google_id' => $googleId,
                 'password' => Hash::make(Str::random(32)),
@@ -101,13 +105,22 @@ class GoogleAuthController extends Controller
                 'mata_uang' => 'USD',
             ]);
 
+            $warningMessage = $nameAdjusted
+                ? 'Nama tampilan Google Anda ("' . $originalName . '") sudah digunakan oleh pengguna lain, sehingga sistem menyesuaikan nama Anda menjadi "' . $nama . '" agar tetap unik.'
+                : null;
+
             if (! empty($email)) {
                 // Register via Google: kirim kode OTP ke email, lalu ke halaman verifikasi OTP
                 try {
                     app(OtpService::class)->kirim($user);
                     session()->put('otp_user_id', $user->id_user);
 
-                    return redirect()->route('otp.show');
+                    $redirect = redirect()->route('otp.show');
+                    if ($warningMessage) {
+                        $redirect->with('warning', $warningMessage);
+                    }
+
+                    return $redirect;
                 } catch (Throwable $e) {
                     report($e);
 
@@ -215,9 +228,7 @@ class GoogleAuthController extends Controller
 
         $email = strtolower(trim($claims['email']));
         $googleId = $claims['sub'];
-        $nama = $claims['name'] ?? 'Google User';
-        $nama = is_string($nama) && trim($nama) !== '' ? trim($nama) : 'Google User';
-        $nama = mb_strlen($nama) > 255 ? mb_substr($nama, 0, 255) : $nama;
+        [$nama, $originalName, $nameAdjusted] = $this->resolveUniqueGoogleName($claims['name'] ?? 'Google User');
         $avatarPath = $claims['picture'] ?? null;
         if (! is_string($avatarPath)
             || filter_var($avatarPath, FILTER_VALIDATE_URL) === false
@@ -274,18 +285,28 @@ class GoogleAuthController extends Controller
             } catch (OtpDeliveryException $e) {
                 report($e);
 
-                return response()->json([
+                $resp = [
                     'message' => 'Akun dibuat, tetapi kode verifikasi gagal dikirim. Silakan minta kode baru.',
                     'user_id' => $user->id_user,
                     'email' => $user->email,
-                ], 503);
+                ];
+                if ($nameAdjusted) {
+                    $resp['warning'] = 'Nama tampilan Google Anda ("' . $originalName . '") sudah digunakan oleh pengguna lain, sehingga sistem menyesuaikan nama Anda menjadi "' . $nama . '" agar tetap unik.';
+                }
+
+                return response()->json($resp, 503);
             }
 
-            return response()->json([
+            $responseData = [
                 'message' => 'Registrasi berhasil. Kode verifikasi telah dikirim ke email Anda.',
                 'user_id' => $user->id_user,
                 'email' => $user->email,
-            ], 201);
+            ];
+            if ($nameAdjusted) {
+                $responseData['warning'] = 'Nama tampilan Google Anda ("' . $originalName . '") sudah digunakan oleh pengguna lain, sehingga sistem menyesuaikan nama Anda menjadi "' . $nama . '" agar tetap unik.';
+            }
+
+            return response()->json($responseData, 201);
         }
 
         if ($avatarPath && ! $user->avatar_path) {
@@ -340,5 +361,24 @@ class GoogleAuthController extends Controller
                 'mata_uang',
             ]),
         ]);
+    }
+
+    private function resolveUniqueGoogleName(string $rawName): array
+    {
+        $nama = is_string($rawName) && trim($rawName) !== '' ? trim($rawName) : 'Google User';
+        $nama = mb_strlen($nama) > 255 ? mb_substr($nama, 0, 255) : $nama;
+
+        $nameAdjusted = false;
+        $originalName = $nama;
+        $counter = 2;
+        while (User::where('nama', $nama)->exists()) {
+            $suffix = ' ' . $counter;
+            $maxBaseLen = 255 - mb_strlen($suffix);
+            $nama = mb_substr($originalName, 0, $maxBaseLen) . $suffix;
+            $counter++;
+            $nameAdjusted = true;
+        }
+
+        return [$nama, $originalName, $nameAdjusted];
     }
 }

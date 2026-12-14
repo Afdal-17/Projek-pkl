@@ -44,7 +44,12 @@ class ProfileUpdateRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'nama' => ['required', 'string', 'max:255'],
+            'nama' => [
+                'required',
+                'string',
+                'max:255',
+                Rule::unique(User::class, 'nama')->ignore($this->user()->getAuthIdentifier(), 'id_user'),
+            ],
             'nomor_telepon' => ['nullable', 'string', 'max:32'],
             'lokasi' => ['nullable', 'string', 'max:255'],
             'mata_uang' => ['required', 'string', 'in:IDR,USD,EUR'],

@@ -228,7 +228,11 @@ Finance yang sudah ada tidak didukung.
 
 Registrasi Google membuat akun Finance mandiri yang menggunakan Google ID
 tersebut untuk login. Login/register Google tidak pernah menggabungkan akun
-berdasarkan kesamaan email.
+berdasarkan kesamaan email. Jika nama tampilan (*nama*) dari Google sudah digunakan
+oleh pengguna lain, sistem secara otomatis menyesuaikan nama dengan menambahkan nomor
+suffix unik di belakangnya dan menyertakan field `warning` pada respons JSON.
+Nickname/nama untuk registrasi manual dan pembaruan profil wajib unik di database;
+jika kembar, API membalas **422 Unprocessable Content**.
 
 Untuk login/registrasi Google web, aturan identitasnya sama: callback Socialite
 mencari Google ID yang sudah terdaftar. Jika email Google cocok dengan akun

@@ -150,6 +150,7 @@ log, sementara respons klien tidak memuat detail exception.
   Google diubah, `google_id` diganti hanya jika OTP dan Google ID token baru
   dengan email yang sama berhasil diverifikasi.
 - **Pembersihan Otomatis Akun Pending (`removeExpiredPendingUsers`)**: Pendaftaran mangkrak atau terbengkalai yang sudah kedaluwarsa otomatis dibersihkan saat registrasi, login Google, dan perubahan profil/email. Ini mencegah error konflik *"Akun Google ini sudah digunakan oleh akun Finance lain"* akibat sisa percobaan pendaftaran lama.
+- **Validasi Unik Nickname/Nama (`nama`)**: Nama atau nickname akun wajib unik di database. Pendaftaran manual/lokal dan pembaruan profil yang menggunakan nama kembar akan ditolak dengan error `422 Unprocessable Content`. Untuk pendaftaran via Google yang namanya sudah dipakai user lain, sistem secara otomatis menambahkan nomor suffix unik di belakangnya dan memberikan pesan `warning` kepada pengguna.
 - Akun yang masa blokirnya telah lewat 30 hari dibuka kembali sebelum pemeriksaan
   status login.
 - Respons login hanya memuat field profil yang diperlukan; field internal user

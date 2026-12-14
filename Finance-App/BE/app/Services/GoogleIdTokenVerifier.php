@@ -105,6 +105,7 @@ class GoogleIdTokenVerifier
             throw new InvalidArgumentException('Google ID token signing key is unknown.');
         }
 
+        JWT::$leeway = 60;
         $payload = (array) JWT::decode($idToken, $keys[$kid]);
 
         $issuer = $payload['iss'] ?? null;

@@ -47,7 +47,7 @@ class RegisteredUserController extends Controller
             $request->merge(['nomor_telepon' => $cleanPhone]);
 
             $request->validate([
-                'nama' => ['required', 'string', 'max:255'],
+                'nama' => ['required', 'string', 'max:255', 'unique:user,nama'],
                 'nomor_telepon' => ['required', 'string', 'max:32', 'unique:'.User::class.',nomor_telepon'],
                 'email' => ['nullable', 'string', 'lowercase', 'max:255', 'unique:'.User::class.',email'],
                 'password' => ['required', 'string', Rules\Password::defaults()],
@@ -96,7 +96,7 @@ class RegisteredUserController extends Controller
         }
 
         $request->validate([
-            'nama' => ['required', 'string', 'max:255'],
+            'nama' => ['required', 'string', 'max:255', 'unique:user,nama'],
             'email' => [
                 'required',
                 'string',
@@ -285,7 +285,7 @@ class RegisteredUserController extends Controller
             $request->merge(['nomor_telepon' => $cleanPhone]);
 
             $request->validate([
-                'nama' => ['required', 'string', 'max:255'],
+                'nama' => ['required', 'string', 'max:255', 'unique:user,nama'],
                 'nomor_telepon' => ['required', 'string', 'max:32', 'unique:'.User::class.',nomor_telepon'],
                 'email' => [
                     'nullable',
@@ -348,7 +348,7 @@ class RegisteredUserController extends Controller
         }
 
         $request->validate([
-            'nama' => ['required', 'string', 'max:255'],
+            'nama' => ['required', 'string', 'max:255', 'unique:user,nama'],
             'email' => [
                 'required',
                 'string',
