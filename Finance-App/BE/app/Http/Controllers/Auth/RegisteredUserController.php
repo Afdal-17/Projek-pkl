@@ -37,6 +37,11 @@ class RegisteredUserController extends Controller
         $request->merge(['nama' => $request->input('nama', $request->input('name'))]);
         $phoneInput = $request->input('phone', $request->input('nomor_telepon'));
 
+        $contactVerification->removeExpiredPendingUsers(
+            email: $request->filled('email') ? (string) $request->input('email') : null,
+            phone: ! empty($phoneInput) ? preg_replace('/[^\d+]/', '', (string) $phoneInput) : null,
+        );
+
         if (! empty($phoneInput)) {
             $cleanPhone = preg_replace('/[^\d+]/', '', (string) $phoneInput);
             $request->merge(['nomor_telepon' => $cleanPhone]);
@@ -269,6 +274,11 @@ class RegisteredUserController extends Controller
     {
         $request->merge(['nama' => $request->input('nama', $request->input('name'))]);
         $phoneInput = $request->input('phone', $request->input('nomor_telepon'));
+
+        $contactVerification->removeExpiredPendingUsers(
+            email: $request->filled('email') ? (string) $request->input('email') : null,
+            phone: ! empty($phoneInput) ? preg_replace('/[^\d+]/', '', (string) $phoneInput) : null,
+        );
 
         if (! empty($phoneInput)) {
             $cleanPhone = preg_replace('/[^\d+]/', '', (string) $phoneInput);

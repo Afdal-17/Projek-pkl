@@ -61,6 +61,8 @@ class GoogleAuthController extends Controller
         $email = \is_string($email) && trim($email) !== '' ? mb_strtolower(trim($email)) : null;
         $googleId = $googleUser->getId();
 
+        app(AccountContactVerificationService::class)->removeExpiredPendingUsers($email, $googleId);
+
         $user = User::where('google_id', $googleId)->first();
         $emailOwner = $email
             ? User::query()->whereRaw('LOWER(email) = ?', [$email])->first()
@@ -222,6 +224,8 @@ class GoogleAuthController extends Controller
             || parse_url($avatarPath, PHP_URL_SCHEME) !== 'https') {
             $avatarPath = null;
         }
+
+        $contactVerification->removeExpiredPendingUsers($email, $googleId);
 
         $user = User::where('google_id', $googleId)->first();
 

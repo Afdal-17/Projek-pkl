@@ -342,7 +342,7 @@ request ini.
 |---|---|
 | `200` | Verifikasi berhasil. Terapkan `contact`; jika `google_sign_in_replaced` true, tetap gunakan login Google dan jangan tampilkan reset-password wajib. |
 | `401` | Sanctum sesi tidak valid, atau Google ID token invalid/kedaluwarsa. Jangan ubah state; login ulang atau minta Google Sign-In baru sesuai pesannya. |
-| `422` | OTP/field tidak valid, `google_id_token` belum dikirim untuk akun Google, email token tidak cocok, atau Google ID sudah dipakai. Tampilkan `errors`; jangan buang tantangan OTP. |
+| `422` | OTP/field tidak valid, `google_id_token` belum dikirim untuk akun Google, email token tidak cocok, atau Google ID sudah dipakai. (Catatan: Backend secara otomatis membersihkan pendaftaran mangkrak/kedaluwarsa untuk mencegah konflik ghost record). Tampilkan `errors`; jangan buang tantangan OTP. |
 | `429` | Batas verifikasi tercapai; hormati `Retry-After` dan jangan retry otomatis. |
 | `503` | Google key service sementara tidak tersedia; minta pengguna mencoba lagi, tanpa mengubah kontak aktif. |
 

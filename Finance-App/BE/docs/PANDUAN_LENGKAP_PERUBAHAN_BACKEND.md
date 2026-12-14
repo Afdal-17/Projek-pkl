@@ -149,6 +149,7 @@ log, sementara respons klien tidak memuat detail exception.
 - Endpoint link dan switch Google umum telah dihapus. Saat email Finance akun
   Google diubah, `google_id` diganti hanya jika OTP dan Google ID token baru
   dengan email yang sama berhasil diverifikasi.
+- **Pembersihan Otomatis Akun Pending (`removeExpiredPendingUsers`)**: Pendaftaran mangkrak atau terbengkalai yang sudah kedaluwarsa otomatis dibersihkan saat registrasi, login Google, dan perubahan profil/email. Ini mencegah error konflik *"Akun Google ini sudah digunakan oleh akun Finance lain"* akibat sisa percobaan pendaftaran lama.
 - Akun yang masa blokirnya telah lewat 30 hari dibuka kembali sebelum pemeriksaan
   status login.
 - Respons login hanya memuat field profil yang diperlukan; field internal user

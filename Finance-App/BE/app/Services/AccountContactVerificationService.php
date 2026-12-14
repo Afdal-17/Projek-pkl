@@ -204,6 +204,8 @@ class AccountContactVerificationService
                         ]);
                     }
 
+                    $this->removeExpiredPendingUsers(email: $challenge->value, googleId: $googleId);
+
                     $googleIdInUse = User::query()
                         ->where('google_id', $googleId)
                         ->where('id_user', '!=', $account->id_user)
@@ -483,6 +485,51 @@ class AccountContactVerificationService
             ->where('value', $value)
             ->where('expires_at', '<=', now())
             ->delete();
+
+        $this->removeExpiredPendingUsers(
+            email: $type === 'email' ? $value : null,
+            phone: $type === 'phone' ? $value : null,
+        );
+    }
+
+    public function removeExpiredPendingUsers(?string $email = null, ?string $googleId = null, ?string $phone = null): void
+    {
+        $query = User::query()
+            ->where('status', false)
+            ->whereNull('email_verified_at')
+            ->whereNull('otp_verified_at')
+            ->where(function ($q) {
+                $q->where('otp_expires_at', '<=', now())
+                    ->orWhere(function ($sub) {
+                        $sub->whereNull('otp_expires_at')
+                            ->where('created_at', '<=', now()->subMinutes(10));
+                    });
+            });
+
+        $query->where(function ($q) use ($email, $googleId, $phone) {
+            $hasCondition = false;
+            if ($email !== null && trim($email) !== '') {
+                $q->whereRaw('LOWER(email) = ?', [mb_strtolower(trim($email))]);
+                $hasCondition = true;
+            }
+            if ($googleId !== null && trim($googleId) !== '') {
+                if ($hasCondition) {
+                    $q->orWhere('google_id', trim($googleId));
+                } else {
+                    $q->where('google_id', trim($googleId));
+                    $hasCondition = true;
+                }
+            }
+            if ($phone !== null && trim($phone) !== '') {
+                if ($hasCondition) {
+                    $q->orWhereIn('nomor_telepon', $this->phoneVariants($phone));
+                } else {
+                    $q->whereIn('nomor_telepon', $this->phoneVariants($phone));
+                }
+            }
+        });
+
+        $query->delete();
     }
 
     /**

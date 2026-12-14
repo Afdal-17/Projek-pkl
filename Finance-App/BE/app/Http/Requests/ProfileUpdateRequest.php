@@ -3,7 +3,7 @@
 namespace App\Http\Requests;
 
 use App\Models\User;
-use Illuminate\Contracts\Validation\ValidationRule;
+use App\Services\AccountContactVerificationService;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 
@@ -27,6 +27,18 @@ class ProfileUpdateRequest extends FormRequest
             'lokasi' => $location,
             'mata_uang' => $this->input('mata_uang', $this->input('currency', $this->user()->mata_uang ?? 'USD')),
         ]);
+
+        $emailInput = $this->input('email');
+        if ($emailInput !== null && trim((string) $emailInput) !== '') {
+            app(AccountContactVerificationService::class)->removeExpiredPendingUsers(
+                email: (string) $emailInput
+            );
+        }
+        if ($phone !== null && trim($phone) !== '') {
+            app(AccountContactVerificationService::class)->removeExpiredPendingUsers(
+                phone: $phone
+            );
+        }
     }
 
     public function rules(): array

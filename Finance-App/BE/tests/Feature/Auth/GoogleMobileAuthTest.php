@@ -525,6 +525,57 @@ class GoogleMobileAuthTest extends TestCase
         $this->assertSame('existing-google-sub', $user->fresh()->google_id);
     }
 
+    public function test_expired_unverified_registration_does_not_block_email_change_on_another_account(): void
+    {
+        Mail::fake();
+        // Create an unverified abandoned registration attempt with an expired OTP
+        User::factory()->create([
+            'email' => 'next@example.test',
+            'google_id' => 'abandoned-google-sub',
+            'status' => false,
+            'email_verified_at' => null,
+            'otp_verified_at' => null,
+            'otp_expires_at' => now()->subMinutes(15),
+        ]);
+
+        $user = User::factory()->create([
+            'email' => 'mobile@example.test',
+            'google_id' => 'previous-google-sub',
+            'status' => true,
+            'email_verified_at' => now(),
+            'otp_verified_at' => now(),
+        ]);
+        Sanctum::actingAs($user);
+
+        $this->patchJson('/api/account', [
+            'name' => $user->nama,
+            'email' => 'next@example.test',
+            'currency' => 'USD',
+        ])->assertStatus(202);
+
+        $code = null;
+        Mail::assertSent(AccountContactVerificationMail::class, function (AccountContactVerificationMail $mail) use (&$code): bool {
+            $code = $mail->kode;
+
+            return $mail->hasTo('next@example.test');
+        });
+
+        $newGoogleToken = $this->makeToken([
+            'email' => 'next@example.test',
+            'sub' => 'abandoned-google-sub',
+        ]);
+
+        $this->postJson('/api/account/contact-verifications/verify', [
+            'type' => 'email',
+            'code' => $code,
+            'google_id_token' => $newGoogleToken,
+        ])->assertOk()
+            ->assertJsonPath('contact.email', 'next@example.test')
+            ->assertJsonPath('google_sign_in_replaced', true);
+
+        $this->assertSame('abandoned-google-sub', $user->fresh()->google_id);
+    }
+
     public function test_database_rejects_duplicate_google_ids(): void
     {
         User::factory()->create([
