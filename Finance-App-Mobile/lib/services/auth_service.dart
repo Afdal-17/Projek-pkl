@@ -12,6 +12,23 @@ import 'api_service.dart';
 import 'notification_service.dart';
 import 'profile_service.dart';
 
+/// Result of picking a Google account to obtain an `id_token` for email change verification.
+class GoogleContactTokenResult {
+  final bool success;
+  final bool canceled;
+  final String? idToken;
+  final String? email;
+  final String? message;
+
+  const GoogleContactTokenResult({
+    required this.success,
+    this.canceled = false,
+    this.idToken,
+    this.email,
+    this.message,
+  });
+}
+
 /// Service untuk autentikasi. Terintegrasi dengan Backend Laravel API Sanctum & Google Auth.
 class AuthService {
   static const _storage = FlutterSecureStorage();
@@ -25,6 +42,9 @@ class AuthService {
 
   /// Pesan error terakhir dari server saat percobaan login gagal
   static String? lastLoginError;
+
+  /// Pesan warning terakhir dari server saat autentikasi Google berhasil/pending OTP
+  static String? lastGoogleWarning;
 
   /// Pesan error terakhir dari server saat percobaan registrasi gagal
   static String? lastRegisterError;
@@ -155,6 +175,7 @@ class AuthService {
       lastGoogleAccount = null;
       lastLoginError = null;
 
+      lastGoogleWarning = null;
       // Always sign out first so the Google Account Picker is forced to appear
       try {
         await _googleSignIn.signOut();
@@ -192,22 +213,14 @@ class AuthService {
 
       // 1. Validasi ID Token sebelum dikirim ke Backend
       if (idToken == null || idToken.trim().isEmpty) {
-        lastLoginError =
-            'Failed to obtain Google ID Token from device. Please ensure Google Play Services is active and try again.';
+        lastLoginError = 'Failed to obtain Google ID Token from device. Please ensure Google Play Services is active and try again.';
         return null;
       }
 
       // 2. Kirim data profil & Google ID ke endpoint API Laravel Backend (/api/auth/google)
       //    untuk ditukar dengan Sanctum Bearer Token resmi
       try {
-        final payload = {
-          'email': account.email,
-          'google_id': account.id,
-          'mode': mode,
-          'nama': account.displayName ?? 'Google User',
-          'avatar_path': account.photoUrl,
-          'id_token': idToken,
-        };
+        final payload = {'id_token': idToken, 'mode': mode};
 
         final res = await ApiService.post(
           ApiConfig.googleAuthEndpoint,
@@ -217,7 +230,8 @@ class AuthService {
 
         final dataMap = res.data is Map ? (res.data as Map) : null;
         final userObj = dataMap?['user'];
-        final rawUserId = dataMap?['user_id'] ??
+        final rawUserId =
+            dataMap?['user_id'] ??
             dataMap?['id_user'] ??
             (userObj is Map ? (userObj['id_user'] ?? userObj['id']) : null);
 
@@ -226,23 +240,31 @@ class AuthService {
         // - Respon 409 dengan user_id (verifikasi email belum selesai)
         // - Respon 503 dengan user_id (akun pending dibuat, tapi kirim OTP gagal -> user bisa Resend)
         // - Flag eksplisit requires_otp: true
-        final bool isUnverified = (res.statusCode == 409) &&
+        final bool isUnverified =
+            (res.statusCode == 409) &&
             (rawUserId != null ||
                 res.message?.toLowerCase().contains('verifikasi') == true ||
                 res.message?.toLowerCase().contains('verification') == true ||
                 res.message?.toLowerCase().contains('otp') == true);
 
         final bool isRegister201 = res.statusCode == 201 && rawUserId != null;
-        final bool isOtpDelivery503 = res.statusCode == 503 && rawUserId != null;
+        final bool isOtpDelivery503 =
+            res.statusCode == 503 && rawUserId != null;
 
         final reqOtpRaw = dataMap?['requires_otp'];
-        final bool requiresOtp = reqOtpRaw == true ||
+        final bool requiresOtp =
+            reqOtpRaw == true ||
             reqOtpRaw == 1 ||
             reqOtpRaw?.toString().trim().toLowerCase() == 'true' ||
             reqOtpRaw?.toString().trim() == '1' ||
             isRegister201 ||
             isOtpDelivery503 ||
             (isUnverified && rawUserId != null);
+
+        final rawWarning = dataMap?['warning']?.toString().trim();
+        lastGoogleWarning = (rawWarning != null && rawWarning.isNotEmpty)
+            ? rawWarning
+            : null;
 
         if (requiresOtp && rawUserId != null) {
           lastGoogleRequiresOtp = true;
@@ -251,7 +273,8 @@ class AuthService {
               ? rawUserId.toInt()
               : int.tryParse(rawUserId.toString().trim());
 
-          final backendEmail = dataMap?['email']?.toString() ??
+          final backendEmail =
+              dataMap?['email']?.toString() ??
               (userObj is Map ? userObj['email']?.toString() : null);
           lastGoogleEmail = (backendEmail != null && backendEmail.isNotEmpty)
               ? backendEmail
@@ -259,7 +282,7 @@ class AuthService {
 
           lastLoginError = isOtpDelivery503
               ? (res.message ??
-                  'Account created, but verification code failed to send. Please request a new code.')
+                    'Account created, but verification code failed to send. Please request a new code.')
               : null;
           return null;
         }
@@ -299,7 +322,8 @@ class AuthService {
             }
 
             final avatar = (user is Map)
-                ? (user['avatar_url'] ?? user['avatar_path'] ?? user['avatar'])?.toString()
+                ? (user['avatar_url'] ?? user['avatar_path'] ?? user['avatar'])
+                      ?.toString()
                 : account.photoUrl;
             if (avatar != null && avatar.isNotEmpty) {
               final resolved = ProfileService.resolveAvatarUrl(avatar);
@@ -315,21 +339,24 @@ class AuthService {
 
         // Penanganan error jika tidak ada token dan bukan flow OTP
         final raw = res.message ?? '';
-        final bool isNotFound = res.statusCode == 404 ||
-            raw.toLowerCase().contains('tidak ditemukan') ||
-            raw.toLowerCase().contains('registrasi terlebih dahulu') ||
-            raw.toLowerCase().contains('belum terdaftar') ||
-            raw.toLowerCase().contains('not found');
+        final rawLower = raw.toLowerCase();
+        final bool isNotFound =
+            res.statusCode == 404 ||
+            rawLower.contains('tidak ditemukan') ||
+            rawLower.contains('registrasi terlebih dahulu') ||
+            rawLower.contains('belum terdaftar') ||
+            rawLower.contains('belum tertaut') ||
+            rawLower.contains('not linked') ||
+            rawLower.contains('not found');
         if (isNotFound) {
           lastGoogleAccountNotFound = true;
-          lastLoginError =
-              'No account found for this Google email. Please sign up first.';
+          lastLoginError = raw.trim().isNotEmpty ? raw : 'Google is not registered to a Finance account yet. Sign in using your existing account method, or sign up if you do not have an account.';
         } else if (res.statusCode == 429) {
-          lastLoginError = res.message ??
-              'Too many sign-in attempts. Please wait a moment before trying again.';
+          lastLoginError = raw.trim().isNotEmpty ? raw : 'Too many sign-in attempts. Please wait a moment before trying again.';
         } else {
-          lastLoginError =
-              res.message ?? 'Google authentication failed on server.';
+          lastLoginError = raw.trim().isNotEmpty
+              ? raw
+              : 'Google authentication failed on server.';
         }
         return null;
       } catch (e) {
@@ -352,6 +379,56 @@ class AuthService {
   static Future<bool> registerWithGoogle() async {
     final token = await signInWithGoogle(mode: 'register');
     return token != null;
+  }
+
+  /// Pilih akun Google baru melalui Google Account Picker untuk mengambil `id_token`
+  /// verifikasi ganti email (`google_id_token`) tanpa memanggil `/api/auth/google`.
+  static Future<GoogleContactTokenResult> pickGoogleIdTokenForEmailChange({
+    String? expectedEmail,
+  }) async {
+    try {
+      try {
+        await _googleSignIn.signOut();
+      } catch (_) {}
+
+      final GoogleSignInAccount? account = await _googleSignIn.signIn();
+      if (account == null) {
+        return const GoogleContactTokenResult(success: false, canceled: true);
+      }
+
+      final selectedEmail = account.email.trim();
+      final cleanExpected = expectedEmail?.trim() ?? '';
+      if (cleanExpected.isNotEmpty &&
+          selectedEmail.toLowerCase() != cleanExpected.toLowerCase()) {
+        return GoogleContactTokenResult(
+          success: false,
+          email: selectedEmail,
+          message:
+              'Selected Google account ($selectedEmail) does not match the new email ($cleanExpected). Please choose the Google account for $cleanExpected.',
+        );
+      }
+
+      final GoogleSignInAuthentication auth = await account.authentication;
+      final idToken = auth.idToken;
+      if (idToken == null || idToken.trim().isEmpty) {
+        return GoogleContactTokenResult(
+          success: false,
+          email: selectedEmail,
+          message: 'Failed to obtain Google ID Token from device. Please ensure Google Play Services is active and try again.',
+        );
+      }
+
+      return GoogleContactTokenResult(
+        success: true,
+        idToken: idToken,
+        email: selectedEmail,
+      );
+    } catch (e) {
+      return GoogleContactTokenResult(
+        success: false,
+        message: 'Google Sign-In error: ${e.toString()}',
+      );
+    }
   }
 
   /// Login dengan email atau nomor telepon dan password.
@@ -438,7 +515,8 @@ class AuthService {
           }
 
           final avatar = (user is Map)
-              ? (user['avatar_url'] ?? user['avatar_path'] ?? user['avatar'])?.toString()
+              ? (user['avatar_url'] ?? user['avatar_path'] ?? user['avatar'])
+                    ?.toString()
               : null;
           if (avatar != null && avatar.isNotEmpty) {
             final resolved = ProfileService.resolveAvatarUrl(avatar);
@@ -513,8 +591,10 @@ class AuthService {
   static bool _isGoogleLoginRequired(ApiResponse res) {
     if (res.statusCode != 409) return false;
     final dataMap = res.data is Map ? res.data as Map : null;
-    final loginMethod =
-        dataMap?['login_method']?.toString().trim().toLowerCase();
+    final loginMethod = dataMap?['login_method']
+        ?.toString()
+        .trim()
+        .toLowerCase();
     return loginMethod == 'google' ||
         (res.message?.toLowerCase().contains('google') ?? false);
   }
@@ -542,8 +622,7 @@ class AuthService {
 
       if (_isGoogleLoginRequired(res)) {
         lastForgotPasswordRequiresGoogle = true;
-        lastForgotPasswordError = res.message ??
-            'This account uses Google Sign-In. Please continue with Google instead.';
+        lastForgotPasswordError = res.message ?? 'This account uses Google Sign-In. Please continue with Google instead.';
         return false;
       }
 
@@ -551,13 +630,16 @@ class AuthService {
         lastForgotPasswordError =
             res.message ?? 'Please enter a valid email address.';
       } else if (res.statusCode == 429) {
-        lastForgotPasswordError = res.message ??
+        lastForgotPasswordError =
+            res.message ??
             'Too many OTP requests. Please wait a moment before trying again.';
       } else if (res.statusCode == 503) {
-        lastForgotPasswordError = res.message ??
+        lastForgotPasswordError =
+            res.message ??
             'Failed to send email OTP code. Please try again later.';
       } else {
-        lastForgotPasswordError = res.message ??
+        lastForgotPasswordError =
+            res.message ??
             'Failed to request password reset OTP. Please try again.';
       }
       return false;
@@ -614,23 +696,22 @@ class AuthService {
 
       if (_isGoogleLoginRequired(res)) {
         lastResetPasswordRequiresGoogle = true;
-        lastResetPasswordError = res.message ??
-            'This account uses Google Sign-In. Please continue with Google instead.';
+        lastResetPasswordError = res.message ?? 'This account uses Google Sign-In. Please continue with Google instead.';
         return false;
       }
 
       if (res.statusCode == 422) {
-        lastResetPasswordError = res.message ??
+        lastResetPasswordError =
+            res.message ??
             'Invalid or expired OTP code, or password validation failed.';
       } else if (res.statusCode == 429) {
-        lastResetPasswordError = res.message ??
+        lastResetPasswordError =
+            res.message ??
             'Too many attempts. Please wait a moment before trying again.';
       } else if (res.statusCode == 503) {
-        lastResetPasswordError = res.message ??
-            'Password reset service is temporarily unavailable. Please try again later.';
+        lastResetPasswordError = res.message ?? 'Password reset service is temporarily unavailable. Please try again later.';
       } else {
-        lastResetPasswordError = res.message ??
-            'Failed to reset password. Please check your OTP code and try again.';
+        lastResetPasswordError = res.message ?? 'Failed to reset password. Please check your OTP code and try again.';
       }
       return false;
     } catch (e) {
@@ -943,10 +1024,7 @@ class AuthService {
           final resolvedMethod = isGoogle
               ? 'google'
               : (userEmail == null && userPhone != null ? 'phone' : 'email');
-          await _storage.write(
-            key: _loginMethodKey,
-            value: resolvedMethod,
-          );
+          await _storage.write(key: _loginMethodKey, value: resolvedMethod);
 
           if (user is Map && user['mata_uang'] != null) {
             final curr = user['mata_uang'].toString().toUpperCase();
@@ -956,7 +1034,8 @@ class AuthService {
           }
 
           final avatar = (user is Map)
-              ? (user['avatar_url'] ?? user['avatar_path'] ?? user['avatar'])?.toString()
+              ? (user['avatar_url'] ?? user['avatar_path'] ?? user['avatar'])
+                    ?.toString()
               : null;
           if (avatar != null && avatar.isNotEmpty) {
             final resolved = ProfileService.resolveAvatarUrl(avatar);
@@ -1237,10 +1316,10 @@ class AuthService {
   static Future<String?> _getAvatarCacheKey() async {
     final identifier = (await getUserEmail()) ?? (await getUserPhone());
     if (identifier == null || identifier.trim().isEmpty) return null;
-    final clean = identifier
-        .trim()
-        .toLowerCase()
-        .replaceAll(RegExp(r'[^a-z0-9_@.-]'), '_');
+    final clean = identifier.trim().toLowerCase().replaceAll(
+      RegExp(r'[^a-z0-9_@.-]'),
+      '_',
+    );
     return 'user_avatar_bytes_$clean';
   }
 

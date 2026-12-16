@@ -1,6 +1,8 @@
 import 'dart:typed_data';
+
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
+
 import '../../data/admin_dummy_data.dart';
 import '../../services/api_config.dart';
 import '../../services/api_service.dart';
@@ -126,11 +128,15 @@ class _AdminProfileScreenState extends State<AdminProfileScreen> {
 
     try {
       storedName = ProfileService.cleanString(await AuthService.getUserName());
-      storedEmail = ProfileService.cleanString(await AuthService.getUserEmail());
+      storedEmail = ProfileService.cleanString(
+        await AuthService.getUserEmail(),
+      );
       if (storedEmail != null && !storedEmail.contains('@')) {
         storedEmail = null;
       }
-      storedPhone = ProfileService.cleanString(await AuthService.getUserPhone());
+      storedPhone = ProfileService.cleanString(
+        await AuthService.getUserPhone(),
+      );
       storedAvatar = await AuthService.getAvatarUrl();
       cachedAvatarBytes = await AuthService.getLocalAvatarBytes();
       storedMethod = await AuthService.getLoginMethod();
@@ -163,7 +169,8 @@ class _AdminProfileScreenState extends State<AdminProfileScreen> {
           _committedPhone = storedPhone;
           _phoneCtrl.text = storedPhone;
         }
-        if (storedAvatar != null && storedAvatar.isNotEmpty) _avatarUrl = storedAvatar;
+        if (storedAvatar != null && storedAvatar.isNotEmpty)
+          _avatarUrl = storedAvatar;
         if (cachedAvatarBytes != null && cachedAvatarBytes.isNotEmpty) {
           _cachedAvatarBytes = cachedAvatarBytes;
         }
@@ -179,19 +186,28 @@ class _AdminProfileScreenState extends State<AdminProfileScreen> {
       if (res.success && res.data is Map) {
         final map = res.data as Map;
         final rootUser = (map['user'] is Map) ? map['user'] as Map : map;
-        final name = ProfileService.cleanString(rootUser['nama'] ?? rootUser['name']) ?? '';
+        final name =
+            ProfileService.cleanString(rootUser['nama'] ?? rootUser['name']) ??
+            '';
         final email = ProfileService.cleanString(rootUser['email']) ?? '';
-        final phone = ProfileService.cleanString(
-              rootUser['nomor_telepon'] ?? rootUser['phone'] ?? rootUser['no_hp'],
+        final phone =
+            ProfileService.cleanString(
+              rootUser['nomor_telepon'] ??
+                  rootUser['phone'] ??
+                  rootUser['no_hp'],
             ) ??
             '';
-        final loc = ProfileService.cleanString(
+        final loc =
+            ProfileService.cleanString(
               rootUser['lokasi'] ?? rootUser['location'] ?? rootUser['alamat'],
             ) ??
             '';
-        final emailVerifiedAt = ProfileService.cleanString(rootUser['email_verified_at']);
+        final emailVerifiedAt = ProfileService.cleanString(
+          rootUser['email_verified_at'],
+        );
         final phoneVerifiedAt = ProfileService.cleanString(
-          rootUser['nomor_telepon_verified_at'] ?? rootUser['phone_verified_at'],
+          rootUser['nomor_telepon_verified_at'] ??
+              rootUser['phone_verified_at'],
         );
         final googleId = ProfileService.cleanString(
           rootUser['google_id'] ?? map['google_id'],
@@ -202,7 +218,10 @@ class _AdminProfileScreenState extends State<AdminProfileScreen> {
               map['pending'],
         );
 
-        final rawAvatar = map['avatar_url'] ?? rootUser['avatar_url'] ?? rootUser['avatar_path'];
+        final rawAvatar =
+            map['avatar_url'] ??
+            rootUser['avatar_url'] ??
+            rootUser['avatar_path'];
         final resolvedAvatar = ProfileService.resolveAvatarUrl(rawAvatar);
         bool isGoogle = googleId != null && googleId.isNotEmpty;
         try {
@@ -226,10 +245,12 @@ class _AdminProfileScreenState extends State<AdminProfileScreen> {
           );
         } catch (_) {}
 
-        final serverHasAvatarField = map.containsKey('avatar_url') ||
+        final serverHasAvatarField =
+            map.containsKey('avatar_url') ||
             rootUser.containsKey('avatar_url') ||
             rootUser.containsKey('avatar_path');
-        final serverClearedAvatar = serverHasAvatarField &&
+        final serverClearedAvatar =
+            serverHasAvatarField &&
             (resolvedAvatar == null || resolvedAvatar.isEmpty);
 
         if (mounted) {
@@ -325,9 +346,15 @@ class _AdminProfileScreenState extends State<AdminProfileScreen> {
                   color: const Color(0xFFEEF2FF),
                   borderRadius: BorderRadius.circular(10),
                 ),
-                child: const Icon(Icons.photo_camera_outlined, color: AppColors.brand),
+                child: const Icon(
+                  Icons.photo_camera_outlined,
+                  color: AppColors.brand,
+                ),
               ),
-              title: const Text('Take a photo', style: TextStyle(fontWeight: FontWeight.w600)),
+              title: const Text(
+                'Take a photo',
+                style: TextStyle(fontWeight: FontWeight.w600),
+              ),
               subtitle: const Text('Use camera to take a new photo'),
               contentPadding: EdgeInsets.zero,
               onTap: () => Navigator.of(ctx).pop(ImageSource.camera),
@@ -340,9 +367,15 @@ class _AdminProfileScreenState extends State<AdminProfileScreen> {
                   color: const Color(0xFFEEF2FF),
                   borderRadius: BorderRadius.circular(10),
                 ),
-                child: const Icon(Icons.photo_library_outlined, color: AppColors.brand),
+                child: const Icon(
+                  Icons.photo_library_outlined,
+                  color: AppColors.brand,
+                ),
               ),
-              title: const Text('Choose from gallery', style: TextStyle(fontWeight: FontWeight.w600)),
+              title: const Text(
+                'Choose from gallery',
+                style: TextStyle(fontWeight: FontWeight.w600),
+              ),
               subtitle: const Text('Select a photo from your gallery'),
               contentPadding: EdgeInsets.zero,
               onTap: () => Navigator.of(ctx).pop(ImageSource.gallery),
@@ -356,9 +389,18 @@ class _AdminProfileScreenState extends State<AdminProfileScreen> {
                     color: const Color(0xFFFEE2E2),
                     borderRadius: BorderRadius.circular(10),
                   ),
-                  child: const Icon(Icons.delete_outline_rounded, color: AppColors.expense),
+                  child: const Icon(
+                    Icons.delete_outline_rounded,
+                    color: AppColors.expense,
+                  ),
                 ),
-                title: const Text('Remove photo', style: TextStyle(fontWeight: FontWeight.w600, color: AppColors.expense)),
+                title: const Text(
+                  'Remove photo',
+                  style: TextStyle(
+                    fontWeight: FontWeight.w600,
+                    color: AppColors.expense,
+                  ),
+                ),
                 subtitle: const Text('Reset back to default avatar'),
                 contentPadding: EdgeInsets.zero,
                 onTap: () {
@@ -391,7 +433,8 @@ class _AdminProfileScreenState extends State<AdminProfileScreen> {
   }
 
   void _removePhoto() {
-    final hadCommittedPhoto = _avatarFile != null ||
+    final hadCommittedPhoto =
+        _avatarFile != null ||
         _cachedAvatarBytes != null ||
         (_avatarUrl != null && _avatarUrl!.isNotEmpty);
     setState(() {
@@ -488,8 +531,7 @@ class _AdminProfileScreenState extends State<AdminProfileScreen> {
     final bool emailChanged =
         _showEmailField &&
         emailInput.toLowerCase() != _committedEmail.toLowerCase();
-    final bool phoneChanged =
-        _showPhoneField && phoneInput != _committedPhone;
+    final bool phoneChanged = _showPhoneField && phoneInput != _committedPhone;
 
     if (_showEmailField && _committedEmail.isNotEmpty && emailInput.isEmpty) {
       setState(() => _emailCtrl.text = _committedEmail);
@@ -626,7 +668,11 @@ class _AdminProfileScreenState extends State<AdminProfileScreen> {
         _isSaving = false;
         _isSaved = true;
       });
-      showAppPopup(context, 'Profile updated successfully', type: PopupType.success);
+      showAppPopup(
+        context,
+        'Profile updated successfully',
+        type: PopupType.success,
+      );
 
       await Future.delayed(const Duration(milliseconds: 1500));
       if (mounted) {
@@ -644,8 +690,9 @@ class _AdminProfileScreenState extends State<AdminProfileScreen> {
           type: challenge.type,
           destinationMasked: challenge.destinationMasked,
           expiresInMinutes: challenge.expiresInMinutes,
-          initialInfoMessage:
-              challenge.message.isNotEmpty ? challenge.message : null,
+          initialInfoMessage: challenge.message.isNotEmpty
+              ? challenge.message
+              : null,
         ),
       ),
     );
@@ -687,10 +734,7 @@ class _AdminProfileScreenState extends State<AdminProfileScreen> {
     final newEmail = result.email;
     final newPhone = result.phone;
     try {
-      await AuthService.updateStoredContact(
-        email: newEmail,
-        phone: newPhone,
-      );
+      await AuthService.updateStoredContact(email: newEmail, phone: newPhone);
     } catch (_) {}
 
     final resolvedEmail = (newEmail != null && newEmail.isNotEmpty)
@@ -816,11 +860,7 @@ class _AdminProfileScreenState extends State<AdminProfileScreen> {
     }
     final passwordError = AuthService.validatePasswordStrength(np);
     if (passwordError != null) {
-      showAppPopup(
-        context,
-        passwordError,
-        type: PopupType.warning,
-      );
+      showAppPopup(context, passwordError, type: PopupType.warning);
       return;
     }
     if (np != cp) {
@@ -863,18 +903,15 @@ class _AdminProfileScreenState extends State<AdminProfileScreen> {
         setState(() => _isUpdatingPassword = false);
         showAppPopup(
           context,
-          res.message ?? 'Failed to update password. Please check your current password.',
+          res.message ??
+              'Failed to update password. Please check your current password.',
           type: PopupType.error,
         );
       }
     } catch (e) {
       if (mounted) {
         setState(() => _isUpdatingPassword = false);
-        showAppPopup(
-          context,
-          'Error: ${e.toString()}',
-          type: PopupType.error,
-        );
+        showAppPopup(context, 'Error: ${e.toString()}', type: PopupType.error);
       }
     }
   }
@@ -895,7 +932,13 @@ class _AdminProfileScreenState extends State<AdminProfileScreen> {
         actions: [
           TextButton(
             onPressed: () => Navigator.of(ctx).pop(),
-            child: const Text('Cancel', style: TextStyle(color: AppColors.muted, fontWeight: FontWeight.w600)),
+            child: const Text(
+              'Cancel',
+              style: TextStyle(
+                color: AppColors.muted,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
           ),
           ElevatedButton(
             onPressed: () {
@@ -906,9 +949,14 @@ class _AdminProfileScreenState extends State<AdminProfileScreen> {
               backgroundColor: AppColors.expense,
               foregroundColor: Colors.white,
               elevation: 0,
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(10),
+              ),
             ),
-            child: const Text('Sign out', style: TextStyle(fontWeight: FontWeight.w700)),
+            child: const Text(
+              'Sign out',
+              style: TextStyle(fontWeight: FontWeight.w700),
+            ),
           ),
         ],
       ),
@@ -934,81 +982,88 @@ class _AdminProfileScreenState extends State<AdminProfileScreen> {
                 physics: const AlwaysScrollableScrollPhysics(),
                 padding: const EdgeInsets.fromLTRB(20, 20, 20, 36),
                 children: [
-                // Title & Subtitle (sama persis formatnya dengan user account screen)
-                const Text(
-                  'Account',
-                  style: TextStyle(
-                    fontSize: 26,
-                    fontWeight: FontWeight.w800,
-                    color: AppColors.ink,
-                    letterSpacing: -0.5,
+                  // Title & Subtitle (sama persis formatnya dengan user account screen)
+                  const Text(
+                    'Account',
+                    style: TextStyle(
+                      fontSize: 26,
+                      fontWeight: FontWeight.w800,
+                      color: AppColors.ink,
+                      letterSpacing: -0.5,
+                    ),
                   ),
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  _isGoogleUser
-                      ? 'Manage your profile and administrative settings.'
-                      : 'Manage your profile, security, and administrative settings.',
-                  style: const TextStyle(fontSize: 14, color: AppColors.muted),
-                ),
-                const SizedBox(height: 18),
+                  const SizedBox(height: 4),
+                  Text(
+                    _isGoogleUser
+                        ? 'Manage your profile and administrative settings.'
+                        : 'Manage your profile, security, and administrative settings.',
+                    style: const TextStyle(
+                      fontSize: 14,
+                      color: AppColors.muted,
+                    ),
+                  ),
+                  const SizedBox(height: 18),
 
-                // Card Navigasi Menu Vertikal (Style persis user: Profile, Security, About, Sign Out)
-                AppCard(
-                  padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 8),
-                  child: Column(
-                    children: [
-                      _navItem(
-                        tabKey: 'profile',
-                        icon: Icons.person_outline_rounded,
-                        label: 'Profile',
-                        isSelected: _activeTab == 'profile',
-                        onTap: () => setState(() => _activeTab = 'profile'),
-                      ),
-                      if (!_isGoogleUser)
+                  // Card Navigasi Menu Vertikal (Style persis user: Profile, Security, About, Sign Out)
+                  AppCard(
+                    padding: const EdgeInsets.symmetric(
+                      vertical: 8,
+                      horizontal: 8,
+                    ),
+                    child: Column(
+                      children: [
                         _navItem(
-                          tabKey: 'security',
-                          icon: Icons.shield_outlined,
-                          label: 'Security',
-                          isSelected: _activeTab == 'security',
-                          onTap: () => setState(() => _activeTab = 'security'),
+                          tabKey: 'profile',
+                          icon: Icons.person_outline_rounded,
+                          label: 'Profile',
+                          isSelected: _activeTab == 'profile',
+                          onTap: () => setState(() => _activeTab = 'profile'),
                         ),
-                      _navItem(
-                        tabKey: 'about',
-                        icon: Icons.info_outline_rounded,
-                        label: 'About',
-                        isSelected: _activeTab == 'about',
-                        onTap: () => setState(() => _activeTab = 'about'),
-                      ),
-                      _navItem(
-                        tabKey: 'signout',
-                        icon: Icons.logout_rounded,
-                        label: 'Sign out',
-                        isSelected: false,
-                        isDestructive: true,
-                        onTap: _confirmLogout,
-                      ),
-                    ],
+                        if (!_isGoogleUser)
+                          _navItem(
+                            tabKey: 'security',
+                            icon: Icons.shield_outlined,
+                            label: 'Security',
+                            isSelected: _activeTab == 'security',
+                            onTap: () =>
+                                setState(() => _activeTab = 'security'),
+                          ),
+                        _navItem(
+                          tabKey: 'about',
+                          icon: Icons.info_outline_rounded,
+                          label: 'About',
+                          isSelected: _activeTab == 'about',
+                          onTap: () => setState(() => _activeTab = 'about'),
+                        ),
+                        _navItem(
+                          tabKey: 'signout',
+                          icon: Icons.logout_rounded,
+                          label: 'Sign out',
+                          isSelected: false,
+                          isDestructive: true,
+                          onTap: _confirmLogout,
+                        ),
+                      ],
+                    ),
                   ),
-                ),
 
-                const SizedBox(height: 18),
+                  const SizedBox(height: 18),
 
-                // Konten Tab Aktif
-                if (_activeTab == 'profile') ...[
-                  _buildProfileSection(),
-                ] else if (_activeTab == 'security' && !_isGoogleUser) ...[
-                  _buildSecuritySection(),
-                ] else if (_activeTab == 'about') ...[
-                  _buildAboutSection(),
+                  // Konten Tab Aktif
+                  if (_activeTab == 'profile') ...[
+                    _buildProfileSection(),
+                  ] else if (_activeTab == 'security' && !_isGoogleUser) ...[
+                    _buildSecuritySection(),
+                  ] else if (_activeTab == 'about') ...[
+                    _buildAboutSection(),
+                  ],
                 ],
-              ],
+              ),
             ),
           ),
-        ),
-      ],
-    ),
-  );
+        ],
+      ),
+    );
   }
 
   Widget _navItem({
@@ -1022,8 +1077,8 @@ class _AdminProfileScreenState extends State<AdminProfileScreen> {
     final color = isDestructive
         ? const Color(0xFFEF4444)
         : isSelected
-            ? AppColors.brand
-            : const Color(0xFF4B5563);
+        ? AppColors.brand
+        : const Color(0xFF4B5563);
 
     final bgColor = isSelected ? const Color(0xFFEEF2FF) : Colors.transparent;
 
@@ -1046,7 +1101,9 @@ class _AdminProfileScreenState extends State<AdminProfileScreen> {
                     label,
                     style: TextStyle(
                       fontSize: 15,
-                      fontWeight: isSelected ? FontWeight.w700 : FontWeight.w500,
+                      fontWeight: isSelected
+                          ? FontWeight.w700
+                          : FontWeight.w500,
                       color: color,
                     ),
                   ),
@@ -1079,10 +1136,7 @@ class _AdminProfileScreenState extends State<AdminProfileScreen> {
               ),
               Text(
                 'Your public account details',
-                style: TextStyle(
-                  fontSize: 13,
-                  color: AppColors.muted,
-                ),
+                style: TextStyle(fontSize: 13, color: AppColors.muted),
               ),
             ],
           ),
@@ -1103,7 +1157,10 @@ class _AdminProfileScreenState extends State<AdminProfileScreen> {
                         decoration: BoxDecoration(
                           shape: BoxShape.circle,
                           color: const Color(0xFFF3ECE4),
-                          border: Border.all(color: const Color(0xFFE5E7EB), width: 3),
+                          border: Border.all(
+                            color: const Color(0xFFE5E7EB),
+                            width: 3,
+                          ),
                           boxShadow: [
                             BoxShadow(
                               color: Colors.black.withValues(alpha: 0.06),
@@ -1113,9 +1170,7 @@ class _AdminProfileScreenState extends State<AdminProfileScreen> {
                           ],
                         ),
                         alignment: Alignment.center,
-                        child: ClipOval(
-                          child: _buildAvatarImage(),
-                        ),
+                        child: ClipOval(child: _buildAvatarImage()),
                       ),
                       // Camera badge kecil di sudut avatar
                       Positioned(
@@ -1141,7 +1196,9 @@ class _AdminProfileScreenState extends State<AdminProfileScreen> {
                 ),
                 const SizedBox(height: 14),
                 Text(
-                  _nameCtrl.text.isEmpty ? AdminDummyData.adminName : _nameCtrl.text,
+                  _nameCtrl.text.isEmpty
+                      ? AdminDummyData.adminName
+                      : _nameCtrl.text,
                   style: const TextStyle(
                     fontSize: 17,
                     fontWeight: FontWeight.w800,
@@ -1160,7 +1217,10 @@ class _AdminProfileScreenState extends State<AdminProfileScreen> {
                         GestureDetector(
                           onTap: _pickPhoto,
                           child: Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 14,
+                              vertical: 7,
+                            ),
                             decoration: BoxDecoration(
                               color: const Color(0xFFEEF2FF),
                               borderRadius: BorderRadius.circular(999),
@@ -1169,7 +1229,9 @@ class _AdminProfileScreenState extends State<AdminProfileScreen> {
                               mainAxisSize: MainAxisSize.min,
                               children: [
                                 Icon(
-                                  hasPhoto ? Icons.edit_outlined : Icons.add_a_photo_outlined,
+                                  hasPhoto
+                                      ? Icons.edit_outlined
+                                      : Icons.add_a_photo_outlined,
                                   size: 14,
                                   color: AppColors.brand,
                                 ),
@@ -1191,7 +1253,10 @@ class _AdminProfileScreenState extends State<AdminProfileScreen> {
                           GestureDetector(
                             onTap: _removePhoto,
                             child: Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 12,
+                                vertical: 7,
+                              ),
                               decoration: BoxDecoration(
                                 color: const Color(0xFFFEE2E2),
                                 borderRadius: BorderRadius.circular(999),
@@ -1199,7 +1264,11 @@ class _AdminProfileScreenState extends State<AdminProfileScreen> {
                               child: const Row(
                                 mainAxisSize: MainAxisSize.min,
                                 children: [
-                                  Icon(Icons.delete_outline_rounded, size: 14, color: AppColors.expense),
+                                  Icon(
+                                    Icons.delete_outline_rounded,
+                                    size: 14,
+                                    color: AppColors.expense,
+                                  ),
                                   SizedBox(width: 4),
                                   Text(
                                     'Remove',
@@ -1221,10 +1290,7 @@ class _AdminProfileScreenState extends State<AdminProfileScreen> {
                 const SizedBox(height: 6),
                 const Text(
                   'JPG or PNG. Maximum file size 2 MB.',
-                  style: TextStyle(
-                    fontSize: 12,
-                    color: AppColors.muted,
-                  ),
+                  style: TextStyle(fontSize: 12, color: AppColors.muted),
                 ),
               ],
             ),
@@ -1248,7 +1314,11 @@ class _AdminProfileScreenState extends State<AdminProfileScreen> {
           // Form fields data admin
           _formLabel('Full name'),
           const SizedBox(height: 8),
-          _inputField(_nameCtrl, 'Full name', onChanged: (_) => setState(() {})),
+          _inputField(
+            _nameCtrl,
+            'Full name',
+            onChanged: (_) => setState(() {}),
+          ),
           const SizedBox(height: 16),
 
           if (_showEmailField) ...[
@@ -1312,7 +1382,9 @@ class _AdminProfileScreenState extends State<AdminProfileScreen> {
             child: ElevatedButton(
               onPressed: _isSaving ? null : _saveProfile,
               style: ElevatedButton.styleFrom(
-                backgroundColor: _isSaved ? const Color(0xFF10B981) : AppColors.dark,
+                backgroundColor: _isSaved
+                    ? const Color(0xFF10B981)
+                    : AppColors.dark,
                 foregroundColor: Colors.white,
                 elevation: 0,
                 shape: RoundedRectangleBorder(
@@ -1323,13 +1395,20 @@ class _AdminProfileScreenState extends State<AdminProfileScreen> {
                   ? const SizedBox(
                       width: 20,
                       height: 20,
-                      child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        color: Colors.white,
+                      ),
                     )
                   : Row(
                       mainAxisAlignment: MainAxisAlignment.center,
                       children: [
                         if (_isSaved) ...[
-                          const Icon(Icons.check_circle_rounded, size: 18, color: Colors.white),
+                          const Icon(
+                            Icons.check_circle_rounded,
+                            size: 18,
+                            color: Colors.white,
+                          ),
                           const SizedBox(width: 8),
                         ],
                         Text(
@@ -1389,10 +1468,7 @@ class _AdminProfileScreenState extends State<AdminProfileScreen> {
                     SizedBox(height: 2),
                     Text(
                       'Update your password to keep your admin account secure.',
-                      style: TextStyle(
-                        fontSize: 13,
-                        color: AppColors.muted,
-                      ),
+                      style: TextStyle(fontSize: 13, color: AppColors.muted),
                     ),
                   ],
                 ),
@@ -1449,7 +1525,9 @@ class _AdminProfileScreenState extends State<AdminProfileScreen> {
             child: ElevatedButton(
               onPressed: _isUpdatingPassword ? null : _updatePassword,
               style: ElevatedButton.styleFrom(
-                backgroundColor: _isPasswordUpdated ? const Color(0xFF10B981) : AppColors.dark,
+                backgroundColor: _isPasswordUpdated
+                    ? const Color(0xFF10B981)
+                    : AppColors.dark,
                 foregroundColor: Colors.white,
                 elevation: 0,
                 shape: RoundedRectangleBorder(
@@ -1460,19 +1538,26 @@ class _AdminProfileScreenState extends State<AdminProfileScreen> {
                   ? const SizedBox(
                       width: 20,
                       height: 20,
-                      child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        color: Colors.white,
+                      ),
                     )
                   : Row(
                       mainAxisAlignment: MainAxisAlignment.center,
                       children: [
                         Icon(
-                          _isPasswordUpdated ? Icons.check_circle_rounded : Icons.lock_outline_rounded,
+                          _isPasswordUpdated
+                              ? Icons.check_circle_rounded
+                              : Icons.lock_outline_rounded,
                           size: 16,
                           color: Colors.white,
                         ),
                         const SizedBox(width: 8),
                         Text(
-                          _isPasswordUpdated ? 'Password updated!' : 'Update Password',
+                          _isPasswordUpdated
+                              ? 'Password updated!'
+                              : 'Update Password',
                           style: const TextStyle(
                             fontSize: 14,
                             fontWeight: FontWeight.w700,
@@ -1526,10 +1611,7 @@ class _AdminProfileScreenState extends State<AdminProfileScreen> {
                     SizedBox(height: 2),
                     Text(
                       'System & administrative details',
-                      style: TextStyle(
-                        fontSize: 13,
-                        color: AppColors.muted,
-                      ),
+                      style: TextStyle(fontSize: 13, color: AppColors.muted),
                     ),
                   ],
                 ),
@@ -1556,11 +1638,19 @@ class _AdminProfileScreenState extends State<AdminProfileScreen> {
         children: [
           Text(
             label,
-            style: const TextStyle(fontSize: 14, color: AppColors.muted, fontWeight: FontWeight.w500),
+            style: const TextStyle(
+              fontSize: 14,
+              color: AppColors.muted,
+              fontWeight: FontWeight.w500,
+            ),
           ),
           Text(
             value,
-            style: const TextStyle(fontSize: 14, color: AppColors.ink, fontWeight: FontWeight.w700),
+            style: const TextStyle(
+              fontSize: 14,
+              color: AppColors.ink,
+              fontWeight: FontWeight.w700,
+            ),
           ),
         ],
       ),
@@ -1589,13 +1679,20 @@ class _AdminProfileScreenState extends State<AdminProfileScreen> {
       controller: controller,
       keyboardType: keyboardType,
       onChanged: onChanged,
-      style: const TextStyle(fontSize: 14, color: AppColors.ink, fontWeight: FontWeight.w500),
+      style: const TextStyle(
+        fontSize: 14,
+        color: AppColors.ink,
+        fontWeight: FontWeight.w500,
+      ),
       decoration: InputDecoration(
         hintText: hint,
         hintStyle: const TextStyle(fontSize: 14, color: AppColors.muted),
         filled: true,
         fillColor: Colors.white,
-        contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+        contentPadding: const EdgeInsets.symmetric(
+          horizontal: 14,
+          vertical: 12,
+        ),
         enabledBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(10),
           borderSide: const BorderSide(color: Color(0xFFE5E7EB)),
@@ -1617,13 +1714,20 @@ class _AdminProfileScreenState extends State<AdminProfileScreen> {
     return TextField(
       controller: controller,
       obscureText: obscure,
-      style: const TextStyle(fontSize: 14, color: AppColors.ink, fontWeight: FontWeight.w500),
+      style: const TextStyle(
+        fontSize: 14,
+        color: AppColors.ink,
+        fontWeight: FontWeight.w500,
+      ),
       decoration: InputDecoration(
         hintText: hint,
         hintStyle: const TextStyle(fontSize: 14, color: AppColors.muted),
         filled: true,
         fillColor: Colors.white,
-        contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+        contentPadding: const EdgeInsets.symmetric(
+          horizontal: 14,
+          vertical: 12,
+        ),
         suffixIcon: IconButton(
           icon: Icon(
             obscure ? Icons.visibility_outlined : Icons.visibility_off_outlined,

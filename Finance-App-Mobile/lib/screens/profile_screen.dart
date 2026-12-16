@@ -1,6 +1,8 @@
 import 'dart:typed_data';
+
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
+
 import '../data/dummy_data.dart';
 import '../services/auth_service.dart';
 import '../services/profile_service.dart';
@@ -15,7 +17,6 @@ import 'contact_otp_verification_screen.dart';
 import 'notifications_screen.dart';
 import '../services/api_config.dart';
 import '../services/api_service.dart';
-import 'login_screen.dart' show ForgotPasswordScreen;
 
 class ProfileScreen extends StatefulWidget {
   const ProfileScreen({
@@ -26,6 +27,7 @@ class ProfileScreen extends StatefulWidget {
     this.contactVerificationRequester,
     this.contactOtpVerifier,
     this.contactOtpResender,
+    this.googleIdTokenPicker,
     this.initialLoginMethod,
   });
 
@@ -44,8 +46,13 @@ class ProfileScreen extends StatefulWidget {
   final Future<ApiResponse> Function({
     required String type,
     required String code,
-  })? contactOtpVerifier;
-  final Future<ApiResponse> Function({required String type})? contactOtpResender;
+    String? googleIdToken,
+  })?
+  contactOtpVerifier;
+  final Future<ApiResponse> Function({required String type})?
+  contactOtpResender;
+  final Future<GoogleContactTokenResult> Function({String? expectedEmail})?
+  googleIdTokenPicker;
   final String? initialLoginMethod;
 
   @override
@@ -68,7 +75,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
 
   String? _emailVerifiedAt;
   String? _phoneVerifiedAt;
-  String? _googleSignInDisabledEmail;
   List<PendingContactVerification> _pendingVerifications =
       const <PendingContactVerification>[];
 
@@ -159,14 +165,19 @@ class _ProfileScreenState extends State<ProfileScreen> {
 
     try {
       storedName = ProfileService.cleanString(await AuthService.getUserName());
-      storedEmail = ProfileService.cleanString(await AuthService.getUserEmail());
+      storedEmail = ProfileService.cleanString(
+        await AuthService.getUserEmail(),
+      );
       if (storedEmail != null && !storedEmail.contains('@')) {
         storedEmail = null;
       }
-      storedPhone = ProfileService.cleanString(await AuthService.getUserPhone());
+      storedPhone = ProfileService.cleanString(
+        await AuthService.getUserPhone(),
+      );
       storedAvatar = await AuthService.getAvatarUrl();
       cachedAvatarBytes = await AuthService.getLocalAvatarBytes();
-      storedMethod = widget.initialLoginMethod ?? await AuthService.getLoginMethod();
+      storedMethod =
+          widget.initialLoginMethod ?? await AuthService.getLoginMethod();
       isGoogle = await AuthService.isGoogleUser();
     } catch (_) {}
 
@@ -196,7 +207,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
           _committedPhone = storedPhone;
           _phoneCtrl.text = storedPhone;
         }
-        if (storedAvatar != null && storedAvatar.isNotEmpty) _avatarUrl = storedAvatar;
+        if (storedAvatar != null && storedAvatar.isNotEmpty)
+          _avatarUrl = storedAvatar;
         if (cachedAvatarBytes != null && cachedAvatarBytes.isNotEmpty) {
           _cachedAvatarBytes = cachedAvatarBytes;
         }
@@ -207,28 +219,33 @@ class _ProfileScreenState extends State<ProfileScreen> {
 
   Future<void> _loadProfile() async {
     try {
-      final res = await (widget.profileLoader?.call() ?? ProfileService.fetchProfile());
+      final res =
+          await (widget.profileLoader?.call() ?? ProfileService.fetchProfile());
       if (!mounted) return;
       if (res.success && res.data != null && res.data is Map) {
         final rootData = res.data as Map;
         final data = (rootData['user'] is Map)
             ? rootData['user'] as Map
             : rootData;
-        final name = ProfileService.cleanString(data['nama'] ?? data['name']) ?? '';
+        final name =
+            ProfileService.cleanString(data['nama'] ?? data['name']) ?? '';
         final email = ProfileService.cleanString(data['email']) ?? '';
-        final phone = ProfileService.cleanString(
+        final phone =
+            ProfileService.cleanString(
               data['nomor_telepon'] ?? data['phone'] ?? data['no_hp'],
             ) ??
             '';
-        final location = ProfileService.cleanString(
+        final location =
+            ProfileService.cleanString(
               data['lokasi'] ?? data['location'] ?? data['alamat'],
             ) ??
             '';
-        final currency = ProfileService.cleanString(
-              data['mata_uang'] ?? data['currency'],
-            ) ??
+        final currency =
+            ProfileService.cleanString(data['mata_uang'] ?? data['currency']) ??
             '';
-        final emailVerifiedAt = ProfileService.cleanString(data['email_verified_at']);
+        final emailVerifiedAt = ProfileService.cleanString(
+          data['email_verified_at'],
+        );
         final phoneVerifiedAt = ProfileService.cleanString(
           data['nomor_telepon_verified_at'] ?? data['phone_verified_at'],
         );
@@ -241,11 +258,15 @@ class _ProfileScreenState extends State<ProfileScreen> {
               rootData['pending'],
         );
 
-        final rawAvatar = rootData['avatar_url'] ?? data['avatar_url'] ?? data['avatar_path'];
+        final rawAvatar =
+            rootData['avatar_url'] ?? data['avatar_url'] ?? data['avatar_path'];
         final resolvedAvatar = ProfileService.resolveAvatarUrl(rawAvatar);
         bool isGoogle = googleId != null && googleId.isNotEmpty;
         try {
-          isGoogle = await AuthService.syncGoogleUserFromProfile(data, rootData);
+          isGoogle = await AuthService.syncGoogleUserFromProfile(
+            data,
+            rootData,
+          );
         } catch (_) {}
 
         String resolvedMethod = _loginMethod;
@@ -265,10 +286,12 @@ class _ProfileScreenState extends State<ProfileScreen> {
           );
         } catch (_) {}
 
-        final serverHasAvatarField = rootData.containsKey('avatar_url') ||
+        final serverHasAvatarField =
+            rootData.containsKey('avatar_url') ||
             data.containsKey('avatar_url') ||
             data.containsKey('avatar_path');
-        final serverClearedAvatar = serverHasAvatarField &&
+        final serverClearedAvatar =
+            serverHasAvatarField &&
             (resolvedAvatar == null || resolvedAvatar.isEmpty);
 
         if (!mounted) return;
@@ -342,7 +365,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
   }
 
   void _removePhoto() {
-    final hadCommittedPhoto = _profileImage != null ||
+    final hadCommittedPhoto =
+        _profileImage != null ||
         _cachedAvatarBytes != null ||
         (_avatarUrl != null && _avatarUrl!.isNotEmpty);
     setState(() {
@@ -383,9 +407,15 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   color: const Color(0xFFEEF2FF),
                   borderRadius: BorderRadius.circular(10),
                 ),
-                child: const Icon(Icons.photo_camera_outlined, color: AppColors.brand),
+                child: const Icon(
+                  Icons.photo_camera_outlined,
+                  color: AppColors.brand,
+                ),
               ),
-              title: const Text('Take a photo', style: TextStyle(fontWeight: FontWeight.w600)),
+              title: const Text(
+                'Take a photo',
+                style: TextStyle(fontWeight: FontWeight.w600),
+              ),
               subtitle: const Text('Use your camera to take a new photo'),
               contentPadding: EdgeInsets.zero,
               onTap: () => Navigator.of(ctx).pop(ImageSource.camera),
@@ -398,9 +428,15 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   color: const Color(0xFFEEF2FF),
                   borderRadius: BorderRadius.circular(10),
                 ),
-                child: const Icon(Icons.photo_library_outlined, color: AppColors.brand),
+                child: const Icon(
+                  Icons.photo_library_outlined,
+                  color: AppColors.brand,
+                ),
               ),
-              title: const Text('Choose from gallery', style: TextStyle(fontWeight: FontWeight.w600)),
+              title: const Text(
+                'Choose from gallery',
+                style: TextStyle(fontWeight: FontWeight.w600),
+              ),
               subtitle: const Text('Select a photo from your gallery'),
               contentPadding: EdgeInsets.zero,
               onTap: () => Navigator.of(ctx).pop(ImageSource.gallery),
@@ -414,9 +450,18 @@ class _ProfileScreenState extends State<ProfileScreen> {
                     color: const Color(0xFFFEE2E2),
                     borderRadius: BorderRadius.circular(10),
                   ),
-                  child: const Icon(Icons.delete_outline_rounded, color: AppColors.expense),
+                  child: const Icon(
+                    Icons.delete_outline_rounded,
+                    color: AppColors.expense,
+                  ),
                 ),
-                title: const Text('Remove photo', style: TextStyle(fontWeight: FontWeight.w600, color: AppColors.expense)),
+                title: const Text(
+                  'Remove photo',
+                  style: TextStyle(
+                    fontWeight: FontWeight.w600,
+                    color: AppColors.expense,
+                  ),
+                ),
                 subtitle: const Text('Go back to the default avatar'),
                 contentPadding: EdgeInsets.zero,
                 onTap: () {
@@ -451,11 +496,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
   Widget _buildAvatarImage() {
     if (_pendingRemoveAvatar) {
       return const Center(
-        child: Icon(
-          Icons.person_rounded,
-          size: 52,
-          color: Color(0xFF8C7E72),
-        ),
+        child: Icon(Icons.person_rounded, size: 52, color: Color(0xFF8C7E72)),
       );
     }
     if (_pendingAvatarBytes != null) {
@@ -509,11 +550,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
       );
     }
     return const Center(
-      child: Icon(
-        Icons.person_rounded,
-        size: 52,
-        color: Color(0xFF8C7E72),
-      ),
+      child: Icon(Icons.person_rounded, size: 52, color: Color(0xFF8C7E72)),
     );
   }
 
@@ -526,8 +563,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
     final bool emailChanged =
         _showEmailField &&
         emailInput.toLowerCase() != _committedEmail.toLowerCase();
-    final bool phoneChanged =
-        _showPhoneField && phoneInput != _committedPhone;
+    final bool phoneChanged = _showPhoneField && phoneInput != _committedPhone;
 
     if (_showEmailField && _committedEmail.isNotEmpty && emailInput.isEmpty) {
       setState(() => _emailCtrl.text = _committedEmail);
@@ -640,8 +676,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
         _isSaving = false;
         _emailCtrl.text = _committedEmail;
         _phoneCtrl.text = _committedPhone;
-        DummyData.userName =
-            nameInput.isEmpty ? DummyData.userName : nameInput;
+        DummyData.userName = nameInput.isEmpty ? DummyData.userName : nameInput;
         if (_committedEmail.isNotEmpty) {
           DummyData.userEmail = _committedEmail;
         }
@@ -652,7 +687,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
       if (_selectedCurrency != preferredCurrency.value) {
         preferredCurrency.value = _selectedCurrency;
       }
-      await _openContactOtpScreen(challenge);
+      await _openContactOtpScreen(challenge, targetEmail: emailInput);
       return;
     }
 
@@ -686,16 +721,25 @@ class _ProfileScreenState extends State<ProfileScreen> {
   }
 
   Future<void> _openContactOtpScreen(
-    ContactVerificationChallenge challenge,
-  ) async {
+    ContactVerificationChallenge challenge, {
+    String? targetEmail,
+  }) async {
+    final resolvedTargetEmail =
+        (targetEmail != null && targetEmail.trim().isNotEmpty)
+        ? targetEmail.trim()
+        : challenge.targetEmail;
     final result = await Navigator.of(context).push<ContactVerifyResult>(
       MaterialPageRoute<ContactVerifyResult>(
         builder: (_) => ContactOtpVerificationScreen(
           type: challenge.type,
           destinationMasked: challenge.destinationMasked,
           expiresInMinutes: challenge.expiresInMinutes,
-          initialInfoMessage:
-              challenge.message.isNotEmpty ? challenge.message : null,
+          initialInfoMessage: challenge.message.isNotEmpty
+              ? challenge.message
+              : null,
+          requireGoogleIdToken: _isGoogleUser && challenge.isEmail,
+          targetEmail: resolvedTargetEmail,
+          onPickGoogleIdToken: widget.googleIdTokenPicker,
           onVerify: widget.contactOtpVerifier,
           onResend: widget.contactOtpResender,
         ),
@@ -706,18 +750,13 @@ class _ProfileScreenState extends State<ProfileScreen> {
     if (result != null && result.verified) {
       await _applyVerifiedContactResult(result);
       if (!mounted) return;
-      final fallbackMsg = result.googleSignInDisabled
-          ? 'Email verified. Your old Google Sign-In has been disabled; use Forgot Password with your new email to create a password.'
+      final fallbackMsg = result.googleSignInReplaced
+          ? 'Email verified and Google Sign-In updated to your new Google account.'
           : 'Your new contact has been verified and saved.';
       showAppPopup(
         context,
         result.message.isNotEmpty ? result.message : fallbackMsg,
-        type: result.googleSignInDisabled
-            ? PopupType.warning
-            : PopupType.success,
-        duration: result.googleSignInDisabled
-            ? const Duration(seconds: 6)
-            : null,
+        type: PopupType.success,
       );
       return;
     }
@@ -739,21 +778,12 @@ class _ProfileScreenState extends State<ProfileScreen> {
     final newEmail = result.email;
     final newPhone = result.phone;
     try {
-      await AuthService.updateStoredContact(
-        email: newEmail,
-        phone: newPhone,
-      );
+      await AuthService.updateStoredContact(email: newEmail, phone: newPhone);
     } catch (_) {}
 
-    final resolvedEmail = (newEmail != null && newEmail.isNotEmpty)
-        ? newEmail
-        : _committedEmail;
-    final nonGoogleMethod = (resolvedEmail.isEmpty && _committedPhone.isNotEmpty)
-        ? 'phone'
-        : 'email';
-    if (result.googleSignInDisabled) {
+    if (result.googleSignInReplaced) {
       try {
-        await AuthService.setLoginMethod(nonGoogleMethod);
+        await AuthService.setLoginMethod('google');
       } catch (_) {}
     }
 
@@ -775,10 +805,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
       if (result.phoneVerifiedAt != null) {
         _phoneVerifiedAt = result.phoneVerifiedAt;
       }
-      if (result.googleSignInDisabled) {
-        _isGoogleUser = false;
-        _loginMethod = nonGoogleMethod;
-        _googleSignInDisabledEmail = resolvedEmail;
+      if (result.googleSignInReplaced) {
+        _isGoogleUser = true;
+        _loginMethod = 'google';
       }
       _pendingVerifications = _pendingVerifications
           .where((item) => item.type != result.type)
@@ -786,25 +815,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
     });
 
     await _loadProfile();
-  }
-
-  Future<void> _openForgotPasswordWithEmail(String email) async {
-    final targetEmail =
-        email.trim().isNotEmpty ? email.trim() : _committedEmail;
-    final resetDone = await Navigator.of(context).push<bool>(
-      MaterialPageRoute<bool>(
-        builder: (_) => ForgotPasswordScreen(initialEmail: targetEmail),
-      ),
-    );
-    if (!mounted) return;
-    if (resetDone == true) {
-      setState(() => _googleSignInDisabledEmail = null);
-      showAppPopup(
-        context,
-        'Password reset successfully. You can now sign in with your new email and password.',
-        type: PopupType.success,
-      );
-    }
   }
 
   Future<void> _requestOtpForExistingContact(String type) async {
@@ -893,7 +903,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
     }
   }
 
-
   void _confirmLogout() {
     showDialog<void>(
       context: context,
@@ -910,7 +919,13 @@ class _ProfileScreenState extends State<ProfileScreen> {
         actions: [
           TextButton(
             onPressed: () => Navigator.of(ctx).pop(),
-            child: const Text('Cancel', style: TextStyle(color: AppColors.muted, fontWeight: FontWeight.w600)),
+            child: const Text(
+              'Cancel',
+              style: TextStyle(
+                color: AppColors.muted,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
           ),
           ElevatedButton(
             onPressed: () {
@@ -921,9 +936,14 @@ class _ProfileScreenState extends State<ProfileScreen> {
               backgroundColor: AppColors.expense,
               foregroundColor: Colors.white,
               elevation: 0,
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(10),
+              ),
             ),
-            child: const Text('Sign out', style: TextStyle(fontWeight: FontWeight.w700)),
+            child: const Text(
+              'Sign out',
+              style: TextStyle(fontWeight: FontWeight.w700),
+            ),
           ),
         ],
       ),
@@ -946,11 +966,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
     }
     final passwordError = AuthService.validatePasswordStrength(np);
     if (passwordError != null) {
-      showAppPopup(
-        context,
-        passwordError,
-        type: PopupType.warning,
-      );
+      showAppPopup(context, passwordError, type: PopupType.warning);
       return;
     }
     if (np != cp) {
@@ -993,18 +1009,15 @@ class _ProfileScreenState extends State<ProfileScreen> {
         setState(() => _isUpdatingPassword = false);
         showAppPopup(
           context,
-          res.message ?? 'Failed to update password. Please check your current password.',
+          res.message ??
+              'Failed to update password. Please check your current password.',
           type: PopupType.error,
         );
       }
     } catch (e) {
       if (mounted) {
         setState(() => _isUpdatingPassword = false);
-        showAppPopup(
-          context,
-          'Error: ${e.toString()}',
-          type: PopupType.error,
-        );
+        showAppPopup(context, 'Error: ${e.toString()}', type: PopupType.error);
       }
     }
   }
@@ -1028,101 +1041,109 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 physics: const AlwaysScrollableScrollPhysics(),
                 padding: const EdgeInsets.fromLTRB(20, 20, 20, 32),
                 children: [
-                const Text(
-                  'Account',
-            style: TextStyle(
-              fontSize: 26,
-              fontWeight: FontWeight.w800,
-              color: AppColors.ink,
-              letterSpacing: -0.5,
-            ),
-          ),
-          const SizedBox(height: 4),
-          Text(
-            _isGoogleUser
-                ? 'Manage your profile and finance preferences.'
-                : 'Manage your profile, security, and finance preferences.',
-            style: const TextStyle(fontSize: 14, color: AppColors.muted),
-          ),
-          const SizedBox(height: 18),
-
-          // ─── Navigation Tabs Card ───
-          AppCard(
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-            child: Column(
-              children: [
-                _navItem(
-                  tabKey: 'profile',
-                  icon: Icons.person_outline_rounded,
-                  label: 'Profile',
-                  isSelected: _activeTab == 'profile',
-                  onTap: () => setState(() => _activeTab = 'profile'),
-                ),
-                if (!_isGoogleUser)
-                  _navItem(
-                    tabKey: 'security',
-                    icon: Icons.shield_outlined,
-                    label: 'Security',
-                    isSelected: _activeTab == 'security',
-                    onTap: () => setState(() => _activeTab = 'security'),
+                  const Text(
+                    'Account',
+                    style: TextStyle(
+                      fontSize: 26,
+                      fontWeight: FontWeight.w800,
+                      color: AppColors.ink,
+                      letterSpacing: -0.5,
+                    ),
                   ),
-                _navItem(
-                  tabKey: 'preferences',
-                  icon: Icons.settings_outlined,
-                  label: 'Finance preferences',
-                  isSelected: _activeTab == 'preferences',
-                  onTap: () => setState(() => _activeTab = 'preferences'),
-                ),
-                _navItem(
-                  tabKey: 'notifications',
-                  icon: Icons.notifications_none_rounded,
-                  label: 'Notifications',
-                  isSelected: false,
-                  onTap: () {
-                    Navigator.of(context).push(
-                      MaterialPageRoute<void>(
-                        builder: (_) => const NotificationsScreen(),
-                      ),
-                    );
-                  },
-                ),
-                _navItem(
-                  tabKey: 'about',
-                  icon: Icons.info_outline_rounded,
-                  label: 'About',
-                  isSelected: _activeTab == 'about',
-                  onTap: () => setState(() => _activeTab = 'about'),
-                ),
-                _navItem(
-                  tabKey: 'signout',
-                  icon: Icons.logout_rounded,
-                  label: 'Sign out',
-                  isSelected: false,
-                  isDestructive: true,
-                  onTap: _confirmLogout,
-                ),
-              ],
+                  const SizedBox(height: 4),
+                  Text(
+                    _isGoogleUser
+                        ? 'Manage your profile and finance preferences.'
+                        : 'Manage your profile, security, and finance preferences.',
+                    style: const TextStyle(
+                      fontSize: 14,
+                      color: AppColors.muted,
+                    ),
+                  ),
+                  const SizedBox(height: 18),
+
+                  // ─── Navigation Tabs Card ───
+                  AppCard(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 8,
+                    ),
+                    child: Column(
+                      children: [
+                        _navItem(
+                          tabKey: 'profile',
+                          icon: Icons.person_outline_rounded,
+                          label: 'Profile',
+                          isSelected: _activeTab == 'profile',
+                          onTap: () => setState(() => _activeTab = 'profile'),
+                        ),
+                        if (!_isGoogleUser)
+                          _navItem(
+                            tabKey: 'security',
+                            icon: Icons.shield_outlined,
+                            label: 'Security',
+                            isSelected: _activeTab == 'security',
+                            onTap: () =>
+                                setState(() => _activeTab = 'security'),
+                          ),
+                        _navItem(
+                          tabKey: 'preferences',
+                          icon: Icons.settings_outlined,
+                          label: 'Finance preferences',
+                          isSelected: _activeTab == 'preferences',
+                          onTap: () =>
+                              setState(() => _activeTab = 'preferences'),
+                        ),
+                        _navItem(
+                          tabKey: 'notifications',
+                          icon: Icons.notifications_none_rounded,
+                          label: 'Notifications',
+                          isSelected: false,
+                          onTap: () {
+                            Navigator.of(context).push(
+                              MaterialPageRoute<void>(
+                                builder: (_) => const NotificationsScreen(),
+                              ),
+                            );
+                          },
+                        ),
+                        _navItem(
+                          tabKey: 'about',
+                          icon: Icons.info_outline_rounded,
+                          label: 'About',
+                          isSelected: _activeTab == 'about',
+                          onTap: () => setState(() => _activeTab = 'about'),
+                        ),
+                        _navItem(
+                          tabKey: 'signout',
+                          icon: Icons.logout_rounded,
+                          label: 'Sign out',
+                          isSelected: false,
+                          isDestructive: true,
+                          onTap: _confirmLogout,
+                        ),
+                      ],
+                    ),
+                  ),
+
+                  const SizedBox(height: 18),
+
+                  // ─── Active Tab Content ───
+                  if (_activeTab == 'profile') ...[
+                    _buildProfileSection(),
+                  ] else if (_activeTab == 'security' && !_isGoogleUser) ...[
+                    _buildSecuritySection(),
+                  ] else if (_activeTab == 'preferences') ...[
+                    _buildFinancePreferencesSection(),
+                  ] else if (_activeTab == 'about') ...[
+                    _buildAboutSection(),
+                  ],
+                ],
+              ),
             ),
           ),
-
-          const SizedBox(height: 18),
-
-          // ─── Active Tab Content ───
-          if (_activeTab == 'profile') ...[
-            _buildProfileSection(),
-          ] else if (_activeTab == 'security' && !_isGoogleUser) ...[
-            _buildSecuritySection(),
-          ] else if (_activeTab == 'preferences') ...[
-            _buildFinancePreferencesSection(),
-          ] else if (_activeTab == 'about') ...[
-            _buildAboutSection(),
-          ],
         ],
       ),
-    ),
-  ),
-],
-),
     );
   }
 
@@ -1137,8 +1158,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
     final color = isDestructive
         ? const Color(0xFFEF4444)
         : isSelected
-            ? AppColors.brand
-            : const Color(0xFF4B5563);
+        ? AppColors.brand
+        : const Color(0xFF4B5563);
 
     final bgColor = isSelected ? const Color(0xFFEEF2FF) : Colors.transparent;
 
@@ -1161,7 +1182,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
                     label,
                     style: TextStyle(
                       fontSize: 15,
-                      fontWeight: isSelected ? FontWeight.w700 : FontWeight.w500,
+                      fontWeight: isSelected
+                          ? FontWeight.w700
+                          : FontWeight.w500,
                       color: color,
                     ),
                   ),
@@ -1194,10 +1217,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
               ),
               Text(
                 'Your public account details',
-                style: TextStyle(
-                  fontSize: 13,
-                  color: AppColors.muted,
-                ),
+                style: TextStyle(fontSize: 13, color: AppColors.muted),
               ),
             ],
           ),
@@ -1216,7 +1236,10 @@ class _ProfileScreenState extends State<ProfileScreen> {
                         decoration: BoxDecoration(
                           shape: BoxShape.circle,
                           color: const Color(0xFFF3ECE4),
-                          border: Border.all(color: const Color(0xFFE5E7EB), width: 3),
+                          border: Border.all(
+                            color: const Color(0xFFE5E7EB),
+                            width: 3,
+                          ),
                           boxShadow: [
                             BoxShadow(
                               color: Colors.black.withValues(alpha: 0.05),
@@ -1225,9 +1248,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                             ),
                           ],
                         ),
-                        child: ClipOval(
-                          child: _buildAvatarImage(),
-                        ),
+                        child: ClipOval(child: _buildAvatarImage()),
                       ),
                       // Camera badge
                       Positioned(
@@ -1270,7 +1291,10 @@ class _ProfileScreenState extends State<ProfileScreen> {
                         GestureDetector(
                           onTap: _pickPhoto,
                           child: Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 14,
+                              vertical: 7,
+                            ),
                             decoration: BoxDecoration(
                               color: const Color(0xFFEEF2FF),
                               borderRadius: BorderRadius.circular(999),
@@ -1279,7 +1303,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
                               mainAxisSize: MainAxisSize.min,
                               children: [
                                 Icon(
-                                  hasPhoto ? Icons.edit_outlined : Icons.add_a_photo_outlined,
+                                  hasPhoto
+                                      ? Icons.edit_outlined
+                                      : Icons.add_a_photo_outlined,
                                   size: 14,
                                   color: AppColors.brand,
                                 ),
@@ -1301,7 +1327,10 @@ class _ProfileScreenState extends State<ProfileScreen> {
                           GestureDetector(
                             onTap: _removePhoto,
                             child: Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 12,
+                                vertical: 7,
+                              ),
                               decoration: BoxDecoration(
                                 color: const Color(0xFFFEE2E2),
                                 borderRadius: BorderRadius.circular(999),
@@ -1309,7 +1338,11 @@ class _ProfileScreenState extends State<ProfileScreen> {
                               child: const Row(
                                 mainAxisSize: MainAxisSize.min,
                                 children: [
-                                  Icon(Icons.delete_outline_rounded, size: 14, color: AppColors.expense),
+                                  Icon(
+                                    Icons.delete_outline_rounded,
+                                    size: 14,
+                                    color: AppColors.expense,
+                                  ),
                                   SizedBox(width: 4),
                                   Text(
                                     'Remove',
@@ -1331,10 +1364,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 const SizedBox(height: 6),
                 const Text(
                   'JPG or PNG. Maximum file size 2 MB.',
-                  style: TextStyle(
-                    fontSize: 12,
-                    color: AppColors.muted,
-                  ),
+                  style: TextStyle(fontSize: 12, color: AppColors.muted),
                 ),
               ],
             ),
@@ -1343,21 +1373,14 @@ class _ProfileScreenState extends State<ProfileScreen> {
           const Divider(color: Color(0xFFF3F4F6), height: 1),
           const SizedBox(height: 20),
 
-          if (_googleSignInDisabledEmail != null) ...[
-            GoogleSignInDisabledNotice(
-              email: _googleSignInDisabledEmail!,
-              onForgotPassword: () =>
-                  _openForgotPasswordWithEmail(_googleSignInDisabledEmail!),
-              onDismiss: () =>
-                  setState(() => _googleSignInDisabledEmail = null),
-            ),
-            const SizedBox(height: 16),
-          ],
-
           // Form fields data profile
           _formLabel('Full name'),
           const SizedBox(height: 8),
-          _inputField(_nameCtrl, 'Full name', onChanged: (_) => setState(() {})),
+          _inputField(
+            _nameCtrl,
+            'Full name',
+            onChanged: (_) => setState(() {}),
+          ),
           const SizedBox(height: 16),
           if (_showEmailField) ...[
             ContactVerificationField(
@@ -1417,7 +1440,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
             child: ElevatedButton(
               onPressed: _isSaving ? null : _saveProfile,
               style: ElevatedButton.styleFrom(
-                backgroundColor: _isSaved ? const Color(0xFF10B981) : AppColors.dark,
+                backgroundColor: _isSaved
+                    ? const Color(0xFF10B981)
+                    : AppColors.dark,
                 foregroundColor: Colors.white,
                 elevation: 0,
                 shape: RoundedRectangleBorder(
@@ -1428,13 +1453,20 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   ? const SizedBox(
                       width: 20,
                       height: 20,
-                      child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        color: Colors.white,
+                      ),
                     )
                   : Row(
                       mainAxisAlignment: MainAxisAlignment.center,
                       children: [
                         if (_isSaved) ...[
-                          const Icon(Icons.check_circle_rounded, size: 18, color: Colors.white),
+                          const Icon(
+                            Icons.check_circle_rounded,
+                            size: 18,
+                            color: Colors.white,
+                          ),
                           const SizedBox(width: 8),
                         ],
                         Text(
@@ -1491,10 +1523,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                     SizedBox(height: 2),
                     Text(
                       'Application & system details',
-                      style: TextStyle(
-                        fontSize: 13,
-                        color: AppColors.muted,
-                      ),
+                      style: TextStyle(fontSize: 13, color: AppColors.muted),
                     ),
                   ],
                 ),
@@ -1512,11 +1541,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
           const SizedBox(height: 14),
           const Text(
             'Finance App is a personal finance management application that helps you track expenses, manage wallets, set saving targets, and monitor your financial health with ease.',
-            style: TextStyle(
-              fontSize: 13,
-              color: AppColors.muted,
-              height: 1.5,
-            ),
+            style: TextStyle(fontSize: 13, color: AppColors.muted, height: 1.5),
           ),
         ],
       ),
@@ -1531,11 +1556,19 @@ class _ProfileScreenState extends State<ProfileScreen> {
         children: [
           Text(
             label,
-            style: const TextStyle(fontSize: 14, color: AppColors.muted, fontWeight: FontWeight.w500),
+            style: const TextStyle(
+              fontSize: 14,
+              color: AppColors.muted,
+              fontWeight: FontWeight.w500,
+            ),
           ),
           Text(
             value,
-            style: const TextStyle(fontSize: 14, color: AppColors.ink, fontWeight: FontWeight.w700),
+            style: const TextStyle(
+              fontSize: 14,
+              color: AppColors.ink,
+              fontWeight: FontWeight.w700,
+            ),
           ),
         ],
       ),
@@ -1583,10 +1616,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                     SizedBox(height: 2),
                     Text(
                       'Update your password to keep your account secure.',
-                      style: TextStyle(
-                        fontSize: 13,
-                        color: AppColors.muted,
-                      ),
+                      style: TextStyle(fontSize: 13, color: AppColors.muted),
                     ),
                   ],
                 ),
@@ -1594,17 +1624,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
             ],
           ),
           const SizedBox(height: 20),
-
-          if (_googleSignInDisabledEmail != null) ...[
-            GoogleSignInDisabledNotice(
-              email: _googleSignInDisabledEmail!,
-              onForgotPassword: () =>
-                  _openForgotPasswordWithEmail(_googleSignInDisabledEmail!),
-              onDismiss: () =>
-                  setState(() => _googleSignInDisabledEmail = null),
-            ),
-            const SizedBox(height: 16),
-          ],
 
           // Form Update Password
           _formLabel('Current Password'),
@@ -1643,7 +1662,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
             child: ElevatedButton(
               onPressed: _isUpdatingPassword ? null : _updatePassword,
               style: ElevatedButton.styleFrom(
-                backgroundColor: _isPasswordUpdated ? const Color(0xFF10B981) : AppColors.dark,
+                backgroundColor: _isPasswordUpdated
+                    ? const Color(0xFF10B981)
+                    : AppColors.dark,
                 foregroundColor: Colors.white,
                 elevation: 0,
                 shape: RoundedRectangleBorder(
@@ -1654,19 +1675,26 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   ? const SizedBox(
                       width: 20,
                       height: 20,
-                      child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        color: Colors.white,
+                      ),
                     )
                   : Row(
                       mainAxisAlignment: MainAxisAlignment.center,
                       children: [
                         Icon(
-                          _isPasswordUpdated ? Icons.check_circle_rounded : Icons.lock_outline_rounded,
+                          _isPasswordUpdated
+                              ? Icons.check_circle_rounded
+                              : Icons.lock_outline_rounded,
                           size: 16,
                           color: Colors.white,
                         ),
                         const SizedBox(width: 8),
                         Text(
-                          _isPasswordUpdated ? 'Password updated!' : 'Update Password',
+                          _isPasswordUpdated
+                              ? 'Password updated!'
+                              : 'Update Password',
                           style: const TextStyle(
                             fontSize: 14,
                             fontWeight: FontWeight.w700,
@@ -1690,11 +1718,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
       'EUR': {'symbol': '€', 'title': 'EUR (€)', 'name': 'Euro'},
     };
 
-    final currentInfo = currencyDetails[_selectedCurrency] ?? {
-      'symbol': _selectedCurrency,
-      'title': _selectedCurrency,
-      'name': '',
-    };
+    final currentInfo =
+        currencyDetails[_selectedCurrency] ??
+        {'symbol': _selectedCurrency, 'title': _selectedCurrency, 'name': ''};
 
     return AppCard(
       padding: const EdgeInsets.all(20),
@@ -1732,10 +1758,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                     SizedBox(height: 2),
                     Text(
                       'Set your reporting currency',
-                      style: TextStyle(
-                        fontSize: 13,
-                        color: AppColors.muted,
-                      ),
+                      style: TextStyle(fontSize: 13, color: AppColors.muted),
                     ),
                   ],
                 ),
@@ -1765,10 +1788,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 const SizedBox(height: 4),
                 const Text(
                   'Primary currency for transactions and balances',
-                  style: TextStyle(
-                    fontSize: 13,
-                    color: AppColors.muted,
-                  ),
+                  style: TextStyle(fontSize: 13, color: AppColors.muted),
                 ),
                 const SizedBox(height: 14),
 
@@ -1785,14 +1805,19 @@ class _ProfileScreenState extends State<ProfileScreen> {
                       color: Colors.white,
                       borderRadius: BorderRadius.circular(12),
                       border: Border.all(
-                        color: _isCurrencyDropdownOpen ? AppColors.brand : const Color(0xFFE5E7EB),
+                        color: _isCurrencyDropdownOpen
+                            ? AppColors.brand
+                            : const Color(0xFFE5E7EB),
                         width: _isCurrencyDropdownOpen ? 1.5 : 1,
                       ),
                     ),
                     child: Row(
                       children: [
                         Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 4,
+                          ),
                           decoration: BoxDecoration(
                             color: const Color(0xFFEEF2FF),
                             borderRadius: BorderRadius.circular(8),
@@ -1891,7 +1916,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
             child: ElevatedButton(
               onPressed: _isPreferencesSaving ? null : _savePreferences,
               style: ElevatedButton.styleFrom(
-                backgroundColor: _isPreferencesSaved ? const Color(0xFF10B981) : AppColors.dark,
+                backgroundColor: _isPreferencesSaved
+                    ? const Color(0xFF10B981)
+                    : AppColors.dark,
                 foregroundColor: Colors.white,
                 elevation: 0,
                 shape: RoundedRectangleBorder(
@@ -1902,17 +1929,26 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   ? const SizedBox(
                       width: 20,
                       height: 20,
-                      child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2),
+                      child: CircularProgressIndicator(
+                        color: Colors.white,
+                        strokeWidth: 2,
+                      ),
                     )
                   : Row(
                       mainAxisAlignment: MainAxisAlignment.center,
                       children: [
                         if (_isPreferencesSaved) ...[
-                          const Icon(Icons.check_circle_rounded, size: 18, color: Colors.white),
+                          const Icon(
+                            Icons.check_circle_rounded,
+                            size: 18,
+                            color: Colors.white,
+                          ),
                           const SizedBox(width: 8),
                         ],
                         Text(
-                          _isPreferencesSaved ? 'Saved successfully' : 'Save preferences',
+                          _isPreferencesSaved
+                              ? 'Saved successfully'
+                              : 'Save preferences',
                           style: const TextStyle(
                             fontSize: 15,
                             fontWeight: FontWeight.w700,
@@ -1985,18 +2021,12 @@ class _ProfileScreenState extends State<ProfileScreen> {
               ),
             ),
             if (isSelected)
-              const Icon(
-                Icons.check_rounded,
-                size: 20,
-                color: AppColors.brand,
-              ),
+              const Icon(Icons.check_rounded, size: 20, color: AppColors.brand),
           ],
         ),
       ),
     );
   }
-
-
 
   // ─── Helper Form Widgets ───
   Widget _formLabel(String label) {
@@ -2049,13 +2079,20 @@ class _ProfileScreenState extends State<ProfileScreen> {
     return TextField(
       controller: controller,
       obscureText: obscure,
-      style: const TextStyle(fontSize: 14, color: AppColors.ink, fontWeight: FontWeight.w500),
+      style: const TextStyle(
+        fontSize: 14,
+        color: AppColors.ink,
+        fontWeight: FontWeight.w500,
+      ),
       decoration: InputDecoration(
         hintText: hint,
         hintStyle: const TextStyle(fontSize: 14, color: AppColors.muted),
         filled: true,
         fillColor: Colors.white,
-        contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+        contentPadding: const EdgeInsets.symmetric(
+          horizontal: 14,
+          vertical: 12,
+        ),
         suffixIcon: IconButton(
           icon: Icon(
             obscure ? Icons.visibility_outlined : Icons.visibility_off_outlined,

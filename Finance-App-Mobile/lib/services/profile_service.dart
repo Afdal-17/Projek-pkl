@@ -1,6 +1,8 @@
 import 'dart:convert';
 import 'dart:typed_data';
+
 import 'package:http/http.dart' as http;
+
 import 'api_config.dart';
 import 'api_service.dart';
 import 'auth_service.dart';
@@ -10,11 +12,13 @@ import 'auth_service.dart';
 class PendingContactVerification {
   final String type;
   final String destinationMasked;
+  final String? targetEmail;
   final DateTime? expiresAt;
 
   const PendingContactVerification({
     required this.type,
     required this.destinationMasked,
+    this.targetEmail,
     this.expiresAt,
   });
 
@@ -28,6 +32,7 @@ class PendingContactVerification {
     return ContactVerificationChallenge(
       type: type,
       destinationMasked: destinationMasked,
+      targetEmail: targetEmail,
       expiresInMinutes: minutes,
       expiresAt: expiresAt,
     );
@@ -35,12 +40,20 @@ class PendingContactVerification {
 
   factory PendingContactVerification.fromJson(Map<String, dynamic> json) {
     final rawType = (json['type'] ?? '').toString().trim().toLowerCase();
-    final rawDest =
-        (json['destination_masked'] ?? json['destination'] ?? '').toString().trim();
+    final rawDest = (json['destination_masked'] ?? json['destination'] ?? '')
+        .toString()
+        .trim();
+    final rawTarget = ProfileService.cleanString(
+      json['target_value'] ?? json['target_email'] ?? json['email'],
+    );
+    final unmaskedDest = (!rawDest.contains('*') && rawDest.contains('@'))
+        ? rawDest
+        : null;
     final rawExpires = ProfileService.cleanString(json['expires_at']);
     return PendingContactVerification(
       type: rawType,
       destinationMasked: rawDest,
+      targetEmail: rawType == 'email' ? (rawTarget ?? unmaskedDest) : null,
       expiresAt: rawExpires != null ? DateTime.tryParse(rawExpires) : null,
     );
   }
@@ -51,6 +64,7 @@ class PendingContactVerification {
 class ContactVerificationChallenge {
   final String type;
   final String destinationMasked;
+  final String? targetEmail;
   final int expiresInMinutes;
   final DateTime? expiresAt;
   final String message;
@@ -58,6 +72,7 @@ class ContactVerificationChallenge {
   const ContactVerificationChallenge({
     required this.type,
     required this.destinationMasked,
+    this.targetEmail,
     required this.expiresInMinutes,
     this.expiresAt,
     this.message = '',
@@ -76,6 +91,7 @@ class ContactVerifyResult {
   final String? phone;
   final String? phoneVerifiedAt;
   final bool googleSignInDisabled;
+  final bool googleSignInReplaced;
   final String message;
 
   const ContactVerifyResult({
@@ -86,6 +102,7 @@ class ContactVerifyResult {
     this.phone,
     this.phoneVerifiedAt,
     this.googleSignInDisabled = false,
+    this.googleSignInReplaced = false,
     this.message = '',
   });
 
@@ -99,14 +116,22 @@ class ContactVerifyResult {
     final contact = data['contact'] is Map
         ? Map<String, dynamic>.from(data['contact'] as Map)
         : const <String, dynamic>{};
-    final rawType =
-        (data['type'] ?? fallbackType).toString().trim().toLowerCase();
+    final rawType = (data['type'] ?? fallbackType)
+        .toString()
+        .trim()
+        .toLowerCase();
     final rawDisabled = data['google_sign_in_disabled'];
     final googleSignInDisabled =
         rawDisabled == true ||
         rawDisabled == 1 ||
         rawDisabled?.toString().trim().toLowerCase() == 'true' ||
         rawDisabled?.toString().trim() == '1';
+    final rawReplaced = data['google_sign_in_replaced'];
+    final googleSignInReplaced =
+        rawReplaced == true ||
+        rawReplaced == 1 ||
+        rawReplaced?.toString().trim().toLowerCase() == 'true' ||
+        rawReplaced?.toString().trim() == '1';
     return ContactVerifyResult(
       verified: res.success,
       type: rawType,
@@ -119,6 +144,7 @@ class ContactVerifyResult {
         contact['nomor_telepon_verified_at'] ?? contact['phone_verified_at'],
       ),
       googleSignInDisabled: googleSignInDisabled,
+      googleSignInReplaced: googleSignInReplaced,
       message: res.message ?? '',
     );
   }
@@ -242,8 +268,9 @@ class ProfileService {
     final destinationMasked =
         cleanString(data['destination_masked'] ?? data['destination']) ?? '';
     final rawExpiresAt = cleanString(data['expires_at']);
-    final expiresAt =
-        rawExpiresAt != null ? DateTime.tryParse(rawExpiresAt) : null;
+    final expiresAt = rawExpiresAt != null
+        ? DateTime.tryParse(rawExpiresAt)
+        : null;
 
     int expiresInMinutes = 10;
     final rawMinutes = data['expires_in_minutes'];
@@ -270,7 +297,7 @@ class ProfileService {
 
   /// Fetches currently active pending contact verifications (`GET /api/account/contact-verifications`).
   static Future<List<PendingContactVerification>>
-      fetchPendingContactVerifications() async {
+  fetchPendingContactVerifications() async {
     final res = await ApiService.get(
       ApiConfig.accountContactVerificationsEndpoint,
     );
@@ -313,18 +340,27 @@ class ProfileService {
   static Future<ApiResponse> verifyContactVerification({
     required String type,
     required String code,
+    String? googleIdToken,
   }) async {
+    final body = <String, dynamic>{
+      'type': type.trim().toLowerCase(),
+      'code': code.trim(),
+    };
+    final cleanedToken = cleanString(googleIdToken);
+    if (cleanedToken != null) {
+      body['google_id_token'] = cleanedToken;
+    }
     return await ApiService.post(
       ApiConfig.accountContactVerificationsVerifyEndpoint,
-      body: {
-        'type': type.trim().toLowerCase(),
-        'code': code.trim(),
-      },
+      body: body,
     );
   }
 
   /// Upload foto avatar pengguna (`POST /api/account/avatar`) multipart/form-data
-  static Future<ApiResponse> uploadAvatar(Uint8List bytes, {String filename = 'avatar.jpg'}) async {
+  static Future<ApiResponse> uploadAvatar(
+    Uint8List bytes, {
+    String filename = 'avatar.jpg',
+  }) async {
     try {
       final token = await AuthService.getToken();
       final uri = Uri.parse(ApiConfig.accountAvatarEndpoint);
@@ -344,7 +380,9 @@ class ProfileService {
         http.MultipartFile.fromBytes('avatar', bytes, filename: filename),
       );
 
-      final streamedResponse = await request.send().timeout(const Duration(seconds: 30));
+      final streamedResponse = await request.send().timeout(
+        const Duration(seconds: 30),
+      );
       final response = await http.Response.fromStream(streamedResponse);
       final isSuccess = response.statusCode >= 200 && response.statusCode < 300;
 
@@ -359,8 +397,8 @@ class ProfileService {
         message: isSuccess
             ? 'Avatar uploaded successfully'
             : (responseData is Map && responseData['message'] != null
-                ? responseData['message'].toString()
-                : 'Failed to upload avatar'),
+                  ? responseData['message'].toString()
+                  : 'Failed to upload avatar'),
         data: responseData,
       );
     } catch (e) {
@@ -379,12 +417,10 @@ class ProfileService {
 
   /// Sinkronisasikan perubahan foto profil (upload baru atau hapus) saat tombol
   /// Save Changes ditekan, sekaligus memperbarui cache avatar lokal milik akun.
-  static Future<({
-    bool success,
-    String? resolvedUrl,
-    bool cleared,
-    String? errorMessage,
-  })> syncAvatarOnSave({
+  static Future<
+    ({bool success, String? resolvedUrl, bool cleared, String? errorMessage})
+  >
+  syncAvatarOnSave({
     Uint8List? pendingBytes,
     String? pendingFilename,
     required bool pendingRemove,

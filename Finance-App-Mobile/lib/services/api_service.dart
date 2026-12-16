@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'dart:convert';
+
 import 'package:http/http.dart' as http;
+
 import 'api_config.dart';
 import 'auth_service.dart';
 
@@ -19,7 +21,8 @@ class ApiResponse {
   });
 
   @override
-  String toString() => 'ApiResponse(success: $success, statusCode: $statusCode, message: $message)';
+  String toString() =>
+      'ApiResponse(success: $success, statusCode: $statusCode, message: $message)';
 }
 
 /// Service utama untuk komunikasi HTTP dengan Backend Laravel
@@ -55,7 +58,8 @@ class ApiService {
     if (text.contains('Target tabungan berhasil dihapus')) {
       return 'Savings goal successfully deleted.';
     }
-    if (text.contains('Dompet berhasil dibuat') || text.contains('berhasil ditambahkan')) {
+    if (text.contains('Dompet berhasil dibuat') ||
+        text.contains('berhasil ditambahkan')) {
       return 'Wallet successfully created.';
     }
     if (text.contains('Dompet berhasil diperbarui')) {
@@ -93,10 +97,16 @@ class ApiService {
       return 'Account has not completed email verification. Please verify your OTP.';
     }
     if (text.contains('Akun Anda ditangguhkan:')) {
-      return text.replaceAll('Akun Anda ditangguhkan:', 'Your account has been suspended:');
+      return text.replaceAll(
+        'Akun Anda ditangguhkan:',
+        'Your account has been suspended:',
+      );
     }
     if (text.contains('Akun Anda ditangguhkan')) {
-      return text.replaceAll('Akun Anda ditangguhkan', 'Your account has been suspended');
+      return text.replaceAll(
+        'Akun Anda ditangguhkan',
+        'Your account has been suspended',
+      );
     }
     if (text.contains('Akun Anda telah diblokir')) {
       return 'Your account has been suspended by an administrator.';
@@ -107,10 +117,12 @@ class ApiService {
     if (text.contains('Akun Anda belum diverifikasi')) {
       return 'Your account has not been verified. Please enter the OTP code sent to your email.';
     }
-    if (text.contains('Akun Anda sedang tidak aktif') || text.contains('Akun Anda tidak aktif')) {
+    if (text.contains('Akun Anda sedang tidak aktif') ||
+        text.contains('Akun Anda tidak aktif')) {
       return 'Your account is currently inactive. Please contact administrator.';
     }
-    if (text.contains('Registrasi berhasil') && text.contains('Kode verifikasi')) {
+    if (text.contains('Registrasi berhasil') &&
+        text.contains('Kode verifikasi')) {
       return 'Registration successful. A verification code has been sent to your email.';
     }
     if (text.contains('Registrasi berhasil') && text.contains('Kode OTP')) {
@@ -170,7 +182,8 @@ class ApiService {
     if (text.contains('Akun sudah terverifikasi sebelumnya')) {
       return 'Account is already verified.';
     }
-    if (text.contains('Kode OTP telah kedaluwarsa') || text.contains('Kode OTP kedaluwarsa')) {
+    if (text.contains('Kode OTP telah kedaluwarsa') ||
+        text.contains('Kode OTP kedaluwarsa')) {
       return 'OTP code has expired. Please request a new code.';
     }
     if (text.contains('Kode OTP tidak valid') ||
@@ -227,7 +240,8 @@ class ApiService {
     if (text.contains('Target class') || text.contains('does not exist')) {
       return 'Server configuration error: Controller not found. Please report to backend administrator.';
     }
-    if (text.contains('Silakan masukkan email') || text.contains('masukkan email')) {
+    if (text.contains('Silakan masukkan email') ||
+        text.contains('masukkan email')) {
       return 'Please enter your email or phone number.';
     }
     if (text.contains('Kredensial') || text.contains('tidak cocok')) {
@@ -239,7 +253,8 @@ class ApiService {
     if (text.contains('Profil berhasil diperbarui')) {
       return 'Profile updated successfully.';
     }
-    if (text.contains('Password berhasil diubah') || text.contains('Kata sandi berhasil diubah')) {
+    if (text.contains('Password berhasil diubah') ||
+        text.contains('Kata sandi berhasil diubah')) {
       return 'Password changed successfully.';
     }
     if (text.contains('Kategori berhasil ditambahkan')) {
@@ -283,10 +298,17 @@ class ApiService {
     if (text.contains('Logout berhasil')) {
       return 'Logout successful.';
     }
-    if (text.contains('Kode verifikasi telah dikirim. Kontak lama tetap aktif')) {
+    if (text.contains('The nama has already been taken')) {
+      return 'The name has already been taken.';
+    }
+    if (text.contains(
+      'Kode verifikasi telah dikirim. Kontak lama tetap aktif',
+    )) {
       return 'Verification code sent. Your existing contact stays active until verified.';
     }
-    if (text.contains('Kode verifikasi gagal dikirim. Kontak akun belum diubah')) {
+    if (text.contains(
+      'Kode verifikasi gagal dikirim. Kontak akun belum diubah',
+    )) {
       return 'Failed to send verification code. Account contact has not been changed.';
     }
     if (text.contains('Kode verifikasi gagal dikirim')) {
@@ -298,6 +320,29 @@ class ApiService {
     if (text.contains('Kontak ini sudah terverifikasi')) {
       return 'This contact is already verified.';
     }
+    if (text.contains(
+      'Email berhasil diverifikasi dan login Google diperbarui ke akun Google baru',
+    )) {
+      return 'Email verified successfully and Google Sign-In has been updated to your new Google account.';
+    }
+    if (text.contains(
+      'Login Google baru harus diverifikasi untuk mengganti email akun ini',
+    )) {
+      return 'The new Google account must be verified to change this account email.';
+    }
+    if (text.contains(
+      'Email pada akun Google harus sama dengan email baru yang diverifikasi',
+    )) {
+      return 'The selected Google account email must match the new email being verified.';
+    }
+    if (text.contains('Identitas akun Google tidak valid')) {
+      return 'Invalid Google account identity.';
+    }
+    if (text.contains(
+      'Akun Google ini sudah digunakan oleh akun Finance lain',
+    )) {
+      return 'This Google account is already used by another Finance account.';
+    }
     if (text.contains('Email berhasil diverifikasi') &&
         text.contains('Login Google lama dinonaktifkan')) {
       return 'Email verified successfully. Old Google Sign-In has been disabled; use Forgot Password to set a password with your new email.';
@@ -305,7 +350,9 @@ class ApiService {
     if (text.contains('Kontak berhasil diverifikasi')) {
       return 'Contact verified successfully.';
     }
-    if (text.contains('Ubah dan verifikasi satu metode kontak terlebih dahulu')) {
+    if (text.contains(
+      'Ubah dan verifikasi satu metode kontak terlebih dahulu',
+    )) {
       return 'Please change and verify one contact method before changing another.';
     }
     if (text.contains('Metode kontak yang terhubung tidak dapat dihapus')) {
@@ -314,7 +361,9 @@ class ApiService {
     if (text.contains('Kontak ini sudah digunakan oleh akun lain')) {
       return 'This contact is already in use by another account.';
     }
-    if (text.contains('Identitas atau email Google ini sudah digunakan oleh akun lain')) {
+    if (text.contains(
+      'Identitas atau email Google ini sudah digunakan oleh akun lain',
+    )) {
       return 'This Google account or email is already linked to another account.';
     }
     if (text.contains('Tidak ada kode verifikasi yang menunggu')) {
@@ -356,10 +405,12 @@ class ApiService {
     if (text.contains('Kata sandi salah') || text.contains('password salah')) {
       return 'Incorrect password.';
     }
-    if (text.contains('Email sudah terdaftar') || text.contains('sudah digunakan')) {
+    if (text.contains('Email sudah terdaftar') ||
+        text.contains('sudah digunakan')) {
       return 'This email address is already registered.';
     }
-    if (text.contains('Nomor telepon sudah terdaftar') || text.contains('telepon sudah')) {
+    if (text.contains('Nomor telepon sudah terdaftar') ||
+        text.contains('telepon sudah')) {
       return 'This phone number is already registered.';
     }
     if (text == 'Unauthenticated.') {
@@ -390,7 +441,9 @@ class ApiService {
   }
 
   /// Helper untuk membaca token dan membuat header terotentikasi
-  static Future<Map<String, String>> _prepareHeaders({bool requiresAuth = true}) async {
+  static Future<Map<String, String>> _prepareHeaders({
+    bool requiresAuth = true,
+  }) async {
     final headers = Map<String, String>.from(ApiConfig.defaultHeaders);
     if (requiresAuth) {
       final token = await AuthService.getToken();
@@ -466,7 +519,9 @@ class ApiService {
       final uri = Uri.parse(url.trim());
       final headers = await _prepareHeaders(requiresAuth: requiresAuth);
 
-      final response = await _client.get(uri, headers: headers).timeout(const Duration(seconds: 20));
+      final response = await _client
+          .get(uri, headers: headers)
+          .timeout(const Duration(seconds: 20));
       final responseBody = utf8.decode(response.bodyBytes);
 
       dynamic decodedData;
@@ -508,11 +563,9 @@ class ApiService {
       final headers = await _prepareHeaders(requiresAuth: requiresAuth);
       final String? jsonBody = body != null ? jsonEncode(body) : null;
 
-      final response = await _client.post(
-        uri,
-        headers: headers,
-        body: jsonBody,
-      ).timeout(const Duration(seconds: 20));
+      final response = await _client
+          .post(uri, headers: headers, body: jsonBody)
+          .timeout(const Duration(seconds: 20));
 
       final responseBody = utf8.decode(response.bodyBytes);
 
@@ -555,11 +608,9 @@ class ApiService {
       final headers = await _prepareHeaders(requiresAuth: requiresAuth);
       final String? jsonBody = body != null ? jsonEncode(body) : null;
 
-      final response = await _client.put(
-        uri,
-        headers: headers,
-        body: jsonBody,
-      ).timeout(const Duration(seconds: 20));
+      final response = await _client
+          .put(uri, headers: headers, body: jsonBody)
+          .timeout(const Duration(seconds: 20));
 
       final responseBody = utf8.decode(response.bodyBytes);
 
@@ -602,11 +653,9 @@ class ApiService {
       final headers = await _prepareHeaders(requiresAuth: requiresAuth);
       final String? jsonBody = body != null ? jsonEncode(body) : null;
 
-      final response = await _client.patch(
-        uri,
-        headers: headers,
-        body: jsonBody,
-      ).timeout(const Duration(seconds: 20));
+      final response = await _client
+          .patch(uri, headers: headers, body: jsonBody)
+          .timeout(const Duration(seconds: 20));
 
       final responseBody = utf8.decode(response.bodyBytes);
 
@@ -647,7 +696,9 @@ class ApiService {
       final uri = Uri.parse(url.trim());
       final headers = await _prepareHeaders(requiresAuth: requiresAuth);
 
-      final response = await _client.delete(uri, headers: headers).timeout(const Duration(seconds: 20));
+      final response = await _client
+          .delete(uri, headers: headers)
+          .timeout(const Duration(seconds: 20));
       final responseBody = utf8.decode(response.bodyBytes);
 
       dynamic decodedData;

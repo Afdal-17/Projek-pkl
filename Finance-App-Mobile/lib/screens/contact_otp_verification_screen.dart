@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../services/api_service.dart';
+import '../services/auth_service.dart';
 import '../services/profile_service.dart';
 import '../theme/app_colors.dart';
 
@@ -18,9 +19,14 @@ class ContactOtpVerificationScreen extends StatefulWidget {
   final int expiresInMinutes;
   final String? initialInfoMessage;
   final String? initialErrorMessage;
+  final bool requireGoogleIdToken;
+  final String? targetEmail;
+  final Future<GoogleContactTokenResult> Function({String? expectedEmail})?
+  onPickGoogleIdToken;
   final Future<ApiResponse> Function({
     required String type,
     required String code,
+    String? googleIdToken,
   })?
   onVerify;
   final Future<ApiResponse> Function({required String type})? onResend;
@@ -32,6 +38,9 @@ class ContactOtpVerificationScreen extends StatefulWidget {
     this.expiresInMinutes = 10,
     this.initialInfoMessage,
     this.initialErrorMessage,
+    this.requireGoogleIdToken = false,
+    this.targetEmail,
+    this.onPickGoogleIdToken,
     this.onVerify,
     this.onResend,
   });
@@ -113,9 +122,29 @@ class _ContactOtpVerificationScreenState
     });
 
     try {
+      String? googleIdToken;
+      if (widget.requireGoogleIdToken && _isEmail) {
+        final pickFn =
+            widget.onPickGoogleIdToken ??
+            AuthService.pickGoogleIdTokenForEmailChange;
+        final pickRes = await pickFn(expectedEmail: widget.targetEmail);
+        if (!mounted) return;
+        if (pickRes.canceled || !pickRes.success || pickRes.idToken == null) {
+          setState(() {
+            _errorMessage = pickRes.message ?? 'Google verification is required to complete this email change.';
+          });
+          return;
+        }
+        googleIdToken = pickRes.idToken;
+      }
+
       final verifyFn =
           widget.onVerify ?? ProfileService.verifyContactVerification;
-      final res = await verifyFn(type: widget.type, code: code);
+      final res = await verifyFn(
+        type: widget.type,
+        code: code,
+        googleIdToken: googleIdToken,
+      );
       if (!mounted) return;
 
       if (res.success) {

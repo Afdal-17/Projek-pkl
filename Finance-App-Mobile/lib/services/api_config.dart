@@ -22,13 +22,18 @@ class ApiConfig {
   static const String loginEndpoint = '$baseUrl/login';
   static const String logoutEndpoint = '$baseUrl/logout';
   static const String registerEndpoint = '$baseUrl/register';
-  static const String registerVerifyOtpEndpoint = '$baseUrl/register/verify-otp';
-  static const String registerResendOtpEndpoint = '$baseUrl/register/resend-otp';
+  static const String registerVerifyOtpEndpoint =
+      '$baseUrl/register/verify-otp';
+  static const String registerResendOtpEndpoint =
+      '$baseUrl/register/resend-otp';
   static const String forgotPasswordEndpoint = '$baseUrl/forgot-password';
   static const String resetPasswordEndpoint = '$baseUrl/reset-password';
-  static const String forgotPasswordPhoneEndpoint = '$baseUrl/forgot-password/phone';
-  static const String forgotPasswordPhoneVerifyEndpoint = '$baseUrl/forgot-password/phone/verify';
-  static const String resetPasswordPhoneEndpoint = '$baseUrl/reset-password/phone';
+  static const String forgotPasswordPhoneEndpoint =
+      '$baseUrl/forgot-password/phone';
+  static const String forgotPasswordPhoneVerifyEndpoint =
+      '$baseUrl/forgot-password/phone/verify';
+  static const String resetPasswordPhoneEndpoint =
+      '$baseUrl/reset-password/phone';
   static const String passwordEndpoint = '$baseUrl/password';
   static const String userEndpoint = '$baseUrl/user';
   static const String accountEndpoint = '$baseUrl/account';
@@ -47,11 +52,14 @@ class ApiConfig {
 
   // Dompet
   static const String dompetEndpoint = '$baseUrl/dompet';
-  static String toggleTransferEndpoint(dynamic id) => '$baseUrl/dompet/$id/toggle-transfer';
-  static String manageDompetEndpoint(dynamic id) => '$baseUrl/dompet/$id/manage';
+  static String toggleTransferEndpoint(dynamic id) =>
+      '$baseUrl/dompet/$id/toggle-transfer';
+  static String manageDompetEndpoint(dynamic id) =>
+      '$baseUrl/dompet/$id/manage';
 
   // Transfer Antar User
-  static const String searchRecipientsEndpoint = '$baseUrl/transfer/recipients/search';
+  static const String searchRecipientsEndpoint =
+      '$baseUrl/transfer/recipients/search';
   static const String transferEndpoint = '$baseUrl/transfer';
 
   // Transaksi & Tabungan
@@ -66,8 +74,10 @@ class ApiConfig {
 
   // Notifikasi
   static const String notificationsEndpoint = '$baseUrl/notifications';
-  static String readNotificationEndpoint(dynamic id) => '$baseUrl/notifications/$id/read';
-  static const String readAllNotificationsEndpoint = '$baseUrl/notifications/read-all';
+  static String readNotificationEndpoint(dynamic id) =>
+      '$baseUrl/notifications/$id/read';
+  static const String readAllNotificationsEndpoint =
+      '$baseUrl/notifications/read-all';
 
   // Kurs Mata Uang Real-time
   static const String currencyRatesEndpoint = '$baseUrl/currency/rates';
@@ -76,10 +86,14 @@ class ApiConfig {
   static const String adminDashboardEndpoint = '$baseUrl/admin/dashboard';
   static const String adminUsersEndpoint = '$baseUrl/admin/users';
   static const String adminVerifyUsersEndpoint = '$baseUrl/admin/verify-users';
-  static String adminUserStatusEndpoint(dynamic id) => '$baseUrl/admin/users/$id/status';
-  static String adminUserBanEndpoint(dynamic id) => '$baseUrl/admin/users/$id/ban';
-  static String adminUserVerifyEndpoint(dynamic id) => '$baseUrl/admin/users/$id/verify';
-  static String adminUserManageEndpoint(dynamic id) => '$baseUrl/admin/users/$id';
+  static String adminUserStatusEndpoint(dynamic id) =>
+      '$baseUrl/admin/users/$id/status';
+  static String adminUserBanEndpoint(dynamic id) =>
+      '$baseUrl/admin/users/$id/ban';
+  static String adminUserVerifyEndpoint(dynamic id) =>
+      '$baseUrl/admin/users/$id/verify';
+  static String adminUserManageEndpoint(dynamic id) =>
+      '$baseUrl/admin/users/$id';
 
   /// Header standar untuk setiap request API
   static Map<String, String> get defaultHeaders => {
