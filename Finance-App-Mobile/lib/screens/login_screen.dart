@@ -657,7 +657,7 @@ class _LoginScreenState extends State<LoginScreen> {
                   // GOOGLE BUTTON
                   _outlineButton(
                     icon: const GoogleLogo(size: 20),
-                    label: 'Login with Google',
+                    label: 'Continue with Google',
                     onPressed: _isLoading ? () {} : _handleGoogleLogin,
                   ),
                   const SizedBox(height: 12),
@@ -670,7 +670,7 @@ class _LoginScreenState extends State<LoginScreen> {
                         size: 20,
                         color: AppColors.ink,
                       ),
-                      label: 'Login with Email',
+                      label: 'Continue with Email',
                       onPressed: () {
                         setState(() {
                           _isPhoneMode = false;
@@ -685,7 +685,7 @@ class _LoginScreenState extends State<LoginScreen> {
                         size: 20,
                         color: AppColors.ink,
                       ),
-                      label: 'Login with Phone',
+                      label: 'Continue with Phone',
                       onPressed: () {
                         setState(() {
                           _isPhoneMode = true;
@@ -1300,7 +1300,7 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
                                   const GoogleLogo(size: 18),
                                   const SizedBox(width: 10),
                                   Text(
-                                    'Login with Google',
+                                    'Continue with Google',
                                     style: _inter(
                                       14,
                                       FontWeight.w600,
